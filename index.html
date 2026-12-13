@@ -40,6 +40,7 @@
     timeHpPerMin: 0.01,
     timeSpdPerMin: 0.004,
     timeSpdMax: 1.7,
+    hurtInvulnTime: 0.6,
   };
 
   let settings = {
@@ -98,6 +99,29 @@
     },
   ];
 
+  const EVOLUTIONS = {
+    assault: [
+      { name: '火力倾泻', desc: '射速+30%，子弹伤害+20%', color: '#4af' },
+      { name: '爆裂弹头', desc: '子弹命中时造成范围爆炸伤害', color: '#f55' },
+    ],
+    sniper: [
+      { name: '高能裂变', desc: '绝杀激光额外发射2道激光', color: '#9f6' },
+      { name: '死亡凝视', desc: '锁定目标受到伤害叠加，激光全屏穿透', color: '#c8f' },
+    ],
+    tank: [
+      { name: '荆棘之甲', desc: '护盾存在时反弹200%伤害给周围敌人', color: '#fa4' },
+      { name: '引力坍缩', desc: '引力嘲讽范围翻倍并造成持续伤害', color: '#c8f' },
+    ],
+    mage: [
+      { name: '多重施法', desc: '被动触发概率提升至50%，且必定5发', color: '#c8f' },
+      { name: '绝对零度', desc: '冰霜新星冰冻时间翻倍，击杀冻结敌人产生冰爆', color: '#55ccff' },
+    ],
+    rogue: [
+      { name: '暗影议会', desc: '分身数量+2，分身子弹拥有穿透', color: '#fc6' },
+      { name: '千刃归一', desc: '连杀层数上限提升至10层，射速加成翻倍', color: '#f66' },
+    ]
+  };
+
   const SHOP_ITEMS = [
     { id: 'dmg',   name: '伤害强化', desc: '玩家伤害 +20%',       baseCost: 30, costGrow: 1.55, maxLv: 10 },
     { id: 'rate',  name: '射速强化', desc: '射击冷却 -10%',       baseCost: 30, costGrow: 1.55, maxLv: 10 },
@@ -122,7 +146,7 @@
   let phaseX = 0, phaseY = 0;
   let growBonusW = 0, growBonusH = 0;
   let player = null;
-  let bullets = [], enemyBullets = [], enemies = [], particles = [], lasers = [];
+  let bullets = [], enemyBullets = [], enemies = [], particles = [], lasers = [], explosions = [];
   let clones = [];
   let autoLockTime = 0;
   const keys = {};
@@ -141,7 +165,6 @@
   let sniperStreak = 0;
   let sniperTarget = null;
   
-  // ===== 狙击手大招瞄准状态 =====
   let sniperAiming = false;
   let sniperAimStartX = 0;
   let sniperAimStartY = 0;
@@ -167,6 +190,9 @@
 
   let coins = 0;
   let shopLevels = {};
+  
+  let evoPoints = 0;
+  let evolved = { assault: 0, sniper: 0, tank: 0, mage: 0, rogue: 0 };
 
   const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -266,11 +292,13 @@
 
     coins = 30;
     shopLevels = {};
+    evoPoints = 0;
+    evolved = { assault: 0, sniper: 0, tank: 0, mage: 0, rogue: 0 };
 
     player = { x: win.x + win.w / 2, y: win.y + win.h / 2, hp: currentClass.hp, maxHp: currentClass.hp };
     aimAngle = -Math.PI / 2;
 
-    bullets = []; enemyBullets = []; enemies = []; particles = []; lasers = []; clones = [];
+    bullets = []; enemyBullets = []; enemies = []; particles = []; lasers = []; clones = []; explosions = [];
     autoLockTime = 0;
     for (const k in keys) keys[k] = false;
 
@@ -335,7 +363,6 @@
     clampWindow();
   }
 
-  // 调整 Boss 血量成长及弹幕密度
   function spawnBoss() {
     const baseHp = 80 + bossCount * 35 + Math.floor(elapsed * 0.3);
     const hp = Math.max(40, Math.round(baseHp * currentDiff.hpMul * cheats.bossHpMul));
@@ -379,7 +406,7 @@
       let next = modes[Math.floor(Math.random() * modes.length)];
       if (next === boss.mode) next = modes[(modes.indexOf(next) + 1) % modes.length];
       boss.mode = next;
-      boss.modeTimer = rand(2.8, 4.0) / speedMul;  // 延长模式切换时间
+      boss.modeTimer = rand(2.8, 4.0) / speedMul;
       boss.fireTimer = 0.35;
     }
 
@@ -389,7 +416,7 @@
     const aimAt = Math.atan2(player.y - boss.y, player.x - boss.x);
 
     if (boss.mode === 'ring') {
-      const count = boss.phase === 1 ? 18 : 12;  // 减少环形子弹数量
+      const count = boss.phase === 1 ? 18 : 12;
       const speed = 140 + boss.level * 6;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2 + boss.t * 0.3;
@@ -400,7 +427,7 @@
           r: 6, dmg: 10, color: '#ff44aa'
         });
       }
-      boss.fireTimer = 2.0 / speedMul;  // 延长发射间隔
+      boss.fireTimer = 2.0 / speedMul;
     } else if (boss.mode === 'spiral') {
       const arms = boss.phase === 1 ? 3 : 2;
       const speed = 150 + boss.level * 6;
@@ -414,7 +441,7 @@
         });
       }
       boss.spiralAngle += 0.45 * speedMul;
-      boss.fireTimer = 0.22;  // 延长螺旋发射间隔
+      boss.fireTimer = 0.22;
     } else if (boss.mode === 'aimed') {
       const shots = boss.phase === 1 ? 4 : 3;
       const spread = 0.28;
@@ -471,6 +498,7 @@
   function takeDamage(amt) {
     if (cheats.god) return;
     if (invincibleTime > 0) return;
+    
     if (currentClass.id === 'tank') amt *= 0.8;
     if (playerShield > 0) {
       playerShield -= amt;
@@ -478,11 +506,14 @@
     } else {
       player.hp -= amt;
     }
+    
+    invincibleTime = Math.max(invincibleTime, CFG.hurtInvulnTime);
+    
     shake = 0.8;
+    burst(player.x, player.y, 8, '#f55', 200);
     if (player.hp <= 0) die();
   }
 
-  // ==== 狙击手大招：进入/退出瞄准，发射激光 ====
   function enterSniperAim() {
     if (currentClass.id !== 'sniper') return;
     if (sniperAiming) return;
@@ -496,34 +527,10 @@
     skillCdMax = skillCooldown;
   }
 
-  function releaseSniperLaser() {
-    if (!sniperAiming) return;
-    sniperAiming = false;
-
-    const distMoved = Math.hypot(mouse.x - sniperAimStartX, mouse.y - sniperAimStartY);
-    
-    // 1. 自动锁敌逻辑
-    if (distMoved < 20) {
-      let best = null, bestD = 1200 * 1200;
-      for (const e of enemies) {
-        if (e.frozen > 0) continue;
-        const d = dist2(player.x, player.y, e.x, e.y);
-        if (d < bestD) { bestD = d; best = e; }
-      }
-      if (boss && boss.entering <= 0) {
-        const d = dist2(player.x, player.y, boss.x, boss.y);
-        if (d < bestD) { bestD = d; best = boss; }
-      }
-      
-      if (best) {
-        aimAngle = Math.atan2(best.y - player.y, best.x - player.x);
-      }
-    }
-
-    // 2. 发射贯穿激光
+  function fireSingleLaser(angle) {
     const laserLen = Math.hypot(W, H) * 1.5;
-    const endX = player.x + Math.cos(aimAngle) * laserLen;
-    const endY = player.y + Math.sin(aimAngle) * laserLen;
+    const endX = player.x + Math.cos(angle) * laserLen;
+    const endY = player.y + Math.sin(angle) * laserLen;
     const laserHalfW = 14;
 
     lasers.push({
@@ -573,8 +580,41 @@
           shake = 1;
           boss = null;
           bossSpawnTimer = 45;
+          evoPoints++;
         }
       }
+    }
+  }
+
+  function releaseSniperLaser() {
+    if (!sniperAiming) return;
+    sniperAiming = false;
+
+    const distMoved = Math.hypot(mouse.x - sniperAimStartX, mouse.y - sniperAimStartY);
+    
+    if (distMoved < 20) {
+      let best = null, bestD = 1200 * 1200;
+      for (const e of enemies) {
+        if (e.frozen > 0) continue;
+        const d = dist2(player.x, player.y, e.x, e.y);
+        if (d < bestD) { bestD = d; best = e; }
+      }
+      if (boss && boss.entering <= 0) {
+        const d = dist2(player.x, player.y, boss.x, boss.y);
+        if (d < bestD) { bestD = d; best = boss; }
+      }
+      
+      if (best) {
+        aimAngle = Math.atan2(best.y - player.y, best.x - player.x);
+      }
+    }
+
+    if (evolved.sniper === 1) {
+      fireSingleLaser(aimAngle);
+      fireSingleLaser(aimAngle - 0.25);
+      fireSingleLaser(aimAngle + 0.25);
+    } else {
+      fireSingleLaser(aimAngle);
     }
 
     shake = 0.6;
@@ -595,7 +635,7 @@
     skillCdMax = skillCooldown;
     
     if (currentClass.id === 'assault') {
-      invincibleTime = 0.5;
+      invincibleTime = Math.max(invincibleTime, 0.5);
       let dx = 0, dy = 0;
       if (joyMove.active && (joyMove.dx !== 0 || joyMove.dy !== 0)) {
         dx = joyMove.dx; dy = joyMove.dy;
@@ -612,29 +652,42 @@
     } else if (currentClass.id === 'tank') {
       playerShield = 40;
       burst(player.x, player.y, 30, currentClass.color, 300);
+      
+      const pullRange = evolved.tank === 2 ? 400 : 200;
       for (const e of enemies) {
         const dx = player.x - e.x;
         const dy = player.y - e.y;
         const d = Math.hypot(dx, dy) || 1;
-        e.x += dx / d * 200;
-        e.y += dy / d * 200;
+        if (d < pullRange) {
+          e.x += dx / d * (evolved.tank === 2 ? 300 : 200);
+          e.y += dy / d * (evolved.tank === 2 ? 300 : 200);
+          if (evolved.tank === 2) {
+            e.hp -= 5 * shopDmgMul() * cheats.playerDmgMul;
+            burst(e.x, e.y, 5, '#fa4', 200);
+          }
+        }
       }
       for (const b of enemyBullets) {
         const dx = player.x - b.x;
         const dy = player.y - b.y;
         const d = Math.hypot(dx, dy) || 1;
-        b.x += dx / d * 200;
-        b.y += dy / d * 200;
+        if (d < pullRange) {
+          b.x += dx / d * 200;
+          b.y += dy / d * 200;
+        }
       }
       
     } else if (currentClass.id === 'mage') {
-      for (const e of enemies) e.frozen = 2.5;
-      if (boss) boss.frozen = 2.5;
+      let freezeTime = 2.5;
+      if (evolved.mage === 2) freezeTime = 5.0;
+      for (const e of enemies) e.frozen = Math.max(e.frozen, freezeTime);
+      if (boss) boss.frozen = Math.max(boss.frozen || 0, freezeTime);
       burst(player.x, player.y, 40, '#6cf', 400);
       shake = 1;
       
     } else if (currentClass.id === 'rogue') {
-      const count = 2;
+      let count = 2;
+      if (evolved.rogue === 1) count = 4;
       for (let i = 0; i < count; i++) {
         const offA = (i / count) * Math.PI * 2 + Math.random() * 0.5;
         const offR = 36 + i * 6;
@@ -647,7 +700,7 @@
         });
       }
       autoLockTime = 9;
-      invincibleTime = 0.4;
+      invincibleTime = Math.max(invincibleTime, 0.4);
       burst(player.x, player.y, 25, currentClass.color, 280);
     }
   }
@@ -697,8 +750,40 @@
           x: bx, y: by,
           vx: Math.cos(a) * 950, vy: Math.sin(a) * 950,
           r: 2, damage: 0.7 * shopDmgMul(),
+          pierce: evolved.rogue === 1,
         });
         burst(bx, by, 1, '#fff', 80);
+      }
+    }
+  }
+
+  function triggerExplosion(x, y, radius, dmg, color) {
+    explosions.push({ x, y, r: radius, life: 0.3, maxLife: 0.3, color });
+    for (let j = enemies.length - 1; j >= 0; j--) {
+      const e = enemies[j];
+      if (dist2(x, y, e.x, e.y) < (radius + e.r) * (radius + e.r)) {
+        e.hp -= dmg;
+        if (e.hp <= 0) {
+          const def = ENEMY_DEFS[e.type];
+          score += def.score * e.lvl * (cheats.scoreMul ? 10 : 1);
+          coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
+          burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
+          enemies.splice(j, 1);
+        }
+      }
+    }
+    if (boss && boss.entering <= 0 && dist2(x, y, boss.x, boss.y) < (radius + boss.r) * (radius + boss.r)) {
+      boss.hp -= dmg;
+      burst(boss.x, boss.y, 10, '#fff', 300);
+      if (boss.hp <= 0) {
+        const reward = (500 + boss.level * 200) * (cheats.scoreMul ? 10 : 1);
+        score += reward;
+        coins += Math.round((100 + boss.level * 60) * shopCoinMul());
+        burst(boss.x, boss.y, 70, boss.phase === 1 ? '#ff4488' : '#cc66ff', 520);
+        shake = 1;
+        boss = null;
+        bossSpawnTimer = 45;
+        evoPoints++;
       }
     }
   }
@@ -729,6 +814,10 @@
     for (let i = lasers.length - 1; i >= 0; i--) {
       lasers[i].life -= dt;
       if (lasers[i].life <= 0) lasers.splice(i, 1);
+    }
+    for (let i = explosions.length - 1; i >= 0; i--) {
+      explosions[i].life -= dt;
+      if (explosions[i].life <= 0) explosions.splice(i, 1);
     }
 
     if (!boss) {
@@ -835,15 +924,12 @@
       }
     }
 
-    // 狙击手正在拖动瞄准时，跟随鼠标/摇杆
     if (sniperAiming) {
       if (joyAim.active) {
-        // 如果正在拖右摇杆
         if (joyAim.dx !== 0 || joyAim.dy !== 0) {
           aimAngle = Math.atan2(joyAim.dy, joyAim.dx);
         }
       } else {
-        // 鼠标/触屏拖动
         aimAngle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
       }
     }
@@ -853,23 +939,34 @@
     fireTimer -= dt;
     if (shooting && fireTimer <= 0 && !sniperAiming) {
       let cd = currentClass.fireCd * shopFireRateMul();
-      if (currentClass.id === 'assault' && player.hp > player.maxHp * 0.5) cd *= 0.8;
-      if (currentClass.id === 'rogue') cd *= (1 - rogueCombo * 0.08);
+      if (currentClass.id === 'assault') {
+        if (player.hp > player.maxHp * 0.5) cd *= 0.8;
+        if (evolved.assault === 1) cd *= 0.7;
+      }
+      if (currentClass.id === 'rogue') {
+        let comboMax = evolved.rogue === 2 ? 10 : 5;
+        let comboEffect = evolved.rogue === 2 ? 0.15 : 0.08;
+        cd *= (1 - rogueCombo * comboEffect);
+      }
 
       fireTimer = cd;
       
       let count = currentClass.multi || 1;
       let spread = currentClass.spread !== undefined ? currentClass.spread : 0.16;
-      if (currentClass.id === 'mage' && Math.random() < 0.2) {
+      
+      let mageChance = evolved.mage === 1 ? 0.5 : 0.2;
+      let mageCount = evolved.mage === 1 ? 5 : 3;
+
+      if (currentClass.id === 'mage' && Math.random() < mageChance) {
         count = 0;
-        for (let k = 0; k < 3; k++) {
-          const offset = (k - 1) * 0.35;
+        for (let k = 0; k < mageCount; k++) {
+          const offset = (k - (mageCount - 1) / 2) * 0.3;
           const a = aimAngle + offset;
           const sx = player.x + Math.cos(a) * (pr + 2);
           const sy = player.y + Math.sin(a) * (pr + 2);
           bullets.push({ x: sx, y: sy, vx: Math.cos(a) * currentClass.bulletSpeed, vy: Math.sin(a) * currentClass.bulletSpeed, r: currentClass.bulletR, damage: currentClass.damage });
         }
-        count = 3; 
+        count = mageCount; 
       }
 
       for (let k = 0; k < count; k++) {
@@ -877,10 +974,14 @@
         const a = aimAngle + offset;
         const sx = player.x + Math.cos(a) * (pr + 2);
         const sy = player.y + Math.sin(a) * (pr + 2);
+        
+        let bDmg = currentClass.damage;
+        if (currentClass.id === 'assault' && evolved.assault === 1) bDmg *= 1.2;
+
         bullets.push({ x: sx, y: sy,
           vx: Math.cos(a) * currentClass.bulletSpeed,
           vy: Math.sin(a) * currentClass.bulletSpeed,
-          r: currentClass.bulletR, damage: currentClass.damage, pierce: false });
+          r: currentClass.bulletR, damage: bDmg, pierce: false });
       }
       burst(player.x + Math.cos(aimAngle) * (pr + 4),
             player.y + Math.sin(aimAngle) * (pr + 4), 2, '#8ff', 70);
@@ -918,15 +1019,22 @@
               coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
               burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
               enemies.splice(j, 1);
+              
               if (currentClass.id === 'rogue') {
-                rogueCombo = Math.min(5, rogueCombo + 1);
+                let comboMax = evolved.rogue === 2 ? 10 : 5;
+                rogueCombo = Math.min(comboMax, rogueCombo + 1);
                 rogueComboTimer = 5;
               }
             } else {
               burst(px, py, 3, '#ffe080', 170);
             }
+            
+            if (currentClass.id === 'assault' && evolved.assault === 2) {
+              triggerExplosion(px, py, 50, dmg * 0.5, '#f55');
+            }
+
             hitEnemy = true;
-            break outer;
+            if (!b.pierce) break outer;
           }
         }
         if (boss && boss.entering <= 0) {
@@ -935,6 +1043,11 @@
             if (cheats.oneShot) dmg *= 1000;
             boss.hp -= dmg;
             burst(px, py, 3, '#fff', 220);
+            
+            if (currentClass.id === 'assault' && evolved.assault === 2) {
+              triggerExplosion(px, py, 50, dmg * 0.5, '#f55');
+            }
+
             if (boss.hp <= 0) {
               const reward = (500 + boss.level * 200) * (cheats.scoreMul ? 10 : 1);
               score += reward;
@@ -943,13 +1056,17 @@
               shake = 1;
               boss = null;
               bossSpawnTimer = 45;
+              evoPoints++;
             }
             hitEnemy = true;
-            break outer;
+            if (!b.pierce) break outer;
           }
         }
       }
-      if (hitEnemy) { bullets.splice(i, 1); continue; }
+      if (hitEnemy) { 
+        if (!b.pierce) bullets.splice(i, 1); 
+        continue; 
+      }
       
       b.x = nx; b.y = ny;
       let hitEdge = false;
@@ -1065,8 +1182,8 @@
 
     if (boss && boss.entering <= 0 && !cheats.god) {
       if (dist2(player.x, player.y, boss.x, boss.y) < (boss.r + pr) * (boss.r + pr)) {
-        player.hp -= 22 * dt;
-        if (player.hp <= 0) { die(); return; }
+        takeDamage(22 * dt);
+        if (uiMode === 'dead') return;
       }
     }
 
@@ -1135,7 +1252,6 @@
       for (let y = win.y; y <= win.y + win.h; y += gs2) { ctx.moveTo(win.x, y); ctx.lineTo(win.x + win.w, y); }
       ctx.stroke();
 
-      // 绘制狙击手瞄准辅助线
       if (sniperAiming) {
         const laserLen = Math.hypot(W, H) * 1.5;
         const endX = player.x + Math.cos(aimAngle) * laserLen;
@@ -1163,6 +1279,19 @@
         ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
         ctx.shadowBlur = 0;
       }
+      
+      for (const ex of explosions) {
+        const a = clamp(ex.life / ex.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = ex.color;
+        ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.r * (1 - a * 0.5), 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       for (const L of lasers) {
         const a = clamp(L.life / L.maxLife, 0, 1);
         ctx.save();
@@ -1310,6 +1439,15 @@
     const { x, y } = player;
     const r = CFG.playerR;
 
+    if (invincibleTime > 0) {
+      const flash = Math.sin(performance.now() / 30) > 0;
+      ctx.globalAlpha = flash ? 0.3 : 1.0;
+      
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + Math.sin(performance.now()/100)*0.3})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.stroke();
+    }
+
     if (currentClass.id === 'assault' && player.hp > player.maxHp * 0.5) {
       ctx.strokeStyle = 'rgba(74, 170, 255, 0.4)';
       ctx.lineWidth = 2;
@@ -1319,11 +1457,6 @@
       ctx.strokeStyle = `rgba(250, 180, 50, ${0.4 + Math.sin(performance.now()/100)*0.2})`;
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(x, y, r + 10, 0, Math.PI * 2); ctx.stroke();
-    }
-    if (invincibleTime > 0) {
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + Math.sin(performance.now()/100)*0.3})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.stroke();
     }
     if (currentClass.id === 'rogue' && autoLockTime > 0) {
       ctx.strokeStyle = `rgba(252, 200, 100, ${0.4 + Math.sin(performance.now()/120)*0.25})`;
@@ -1359,6 +1492,8 @@
     ctx.moveTo(r + 13, 0); ctx.lineTo(r + 3, 5.5); ctx.lineTo(r + 3, -5.5);
     ctx.closePath(); ctx.fill();
     ctx.restore();
+    
+    ctx.globalAlpha = 1.0;
   }
 
   function drawEnemy(e) {
@@ -1466,7 +1601,7 @@
     if (currentClass) {
       ctx.font = 'bold 11px monospace';
       ctx.fillStyle = currentClass.color;
-      ctx.fillText(currentClass.name, pad, pad + barH + 16);
+      ctx.fillText(currentClass.name + (evolved[currentClass.id] > 0 ? ' [进化]' : ''), pad, pad + barH + 16);
       ctx.font = '10px monospace';
       ctx.fillStyle = 'rgba(180, 220, 255, 0.7)';
       ctx.fillText(currentClass.passiveDesc, pad, pad + barH + 32);
@@ -1523,9 +1658,12 @@
       ctx.fillText(`BOSS  Lv.${boss.level}`, W / 2, by + bh / 2);
     }
 
+    // 右侧按钮群：暂停、商城、进化
     const btnSize = 36;
     const btnX = W - 20 - btnSize;
     const btnY = 100;
+    
+    // 暂停
     uiButtons.push({ x: btnX, y: btnY, w: btnSize, h: btnSize, action: 'pause' });
     ctx.fillStyle = 'rgba(15, 25, 45, 0.8)';
     roundRect(btnX, btnY, btnSize, btnSize, 8); ctx.fill();
@@ -1536,6 +1674,7 @@
     ctx.fillRect(btnX + 12, btnY + 10, 4, 16);
     ctx.fillRect(btnX + 20, btnY + 10, 4, 16);
 
+    // 商城
     uiButtons.push({ x: btnX, y: btnY + 44, w: btnSize, h: btnSize, action: 'openShop' });
     ctx.fillStyle = 'rgba(15, 25, 45, 0.8)';
     roundRect(btnX, btnY + 44, btnSize, btnSize, 8); ctx.fill();
@@ -1547,6 +1686,35 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('🛒', btnX + btnSize/2, btnY + 44 + btnSize/2);
 
+    // 进化（常驻，调整布局位置防止重叠）
+    const eBtnSize = 44;
+    const eBtnX = W - 24 - eBtnSize;
+    const eBtnY = H - 270; // 位于技能按钮上方
+    uiButtons.push({ x: eBtnX, y: eBtnY, w: eBtnSize, h: eBtnSize, action: 'openEvo' });
+    
+    ctx.fillStyle = 'rgba(15, 25, 45, 0.9)';
+    roundRect(eBtnX, eBtnY, eBtnSize, eBtnSize, 10); ctx.fill();
+    ctx.strokeStyle = evoPoints > 0 ? '#f6a' : '#555';
+    ctx.lineWidth = 3;
+    if (evoPoints > 0) { ctx.shadowColor = '#f6a'; ctx.shadowBlur = 15; }
+    roundRect(eBtnX, eBtnY, eBtnSize, eBtnSize, 10); ctx.stroke();
+    ctx.shadowBlur = 0;
+    
+    ctx.fillStyle = evoPoints > 0 ? '#f6a' : '#888';
+    ctx.font = 'bold 20px monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('E', eBtnX + eBtnSize/2, eBtnY + eBtnSize/2 - 4);
+    ctx.font = 'bold 10px monospace';
+    ctx.fillText('进化', eBtnX + eBtnSize/2, eBtnY + eBtnSize/2 + 12);
+    
+    // 提示文字
+    if (evoPoints > 0 && !evolved[currentClass.id]) {
+      ctx.fillStyle = '#f6a';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText('按 E 进化', eBtnX - 40, eBtnY + eBtnSize/2);
+    }
+
+    // 技能按钮
     const sBtnSize = 64;
     const sBtnX = W - 30 - sBtnSize;
     const sBtnY = H - 160 - sBtnSize;
@@ -1613,9 +1781,143 @@
       ctx.fillStyle = `rgba(150, 190, 255, ${0.55 * (1 - elapsed / 6)})`;
       const tip = isTouch
         ? '左侧移动 · 右侧瞄准 · 狙击手长按技能拖动'
-        : 'WASD移动 · 鼠标瞄准 · 空格技能 · B 商城 · P 暂停';
+        : 'WASD移动 · 鼠标瞄准 · 空格技能 · B 商城 · E 进化';
       ctx.fillText(tip, W / 2, H - 44);
     }
+  }
+
+  function drawEvoScreen() {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const titleY = Math.max(50, H * 0.1);
+    ctx.font = 'bold 32px monospace';
+    ctx.fillStyle = '#f6a';
+    ctx.shadowColor = '#f6a';
+    ctx.shadowBlur = 25;
+    ctx.fillText('职业进化', W / 2, titleY);
+    ctx.shadowBlur = 0;
+
+    if (evoPoints === 0 && evolved[currentClass.id] === 0) {
+      ctx.font = '16px monospace';
+      ctx.fillStyle = '#fff';
+      ctx.fillText('需要 1 个【进化核心】才能选择进化路线', W / 2, H / 2 - 20);
+      ctx.font = '14px monospace';
+      ctx.fillStyle = 'rgba(200, 220, 255, 0.7)';
+      ctx.fillText('击败 Boss 即可获得进化核心', W / 2, H / 2 + 20);
+
+      uiButtons.push({ x: W/2 - 100, y: H * 0.75, w: 200, h: 56, action: 'closeEvo' });
+      drawButton(W/2 - 100, H * 0.75, 200, 56, '返回战斗', '#9ff');
+      return;
+    }
+
+    ctx.font = '14px monospace';
+    ctx.fillStyle = 'rgba(200, 220, 255, 0.7)';
+    ctx.fillText(`为【${currentClass.name}】选择一条进化路线`, W / 2, titleY + 36);
+
+    const options = EVOLUTIONS[currentClass.id];
+    const cardW = Math.min(260, W * 0.4);
+    const cardH = 220;
+    const gap = 20;
+    const totalW = cardW * 2 + gap;
+    const startX = W / 2 - totalW / 2;
+    const startY = H / 2 - cardH / 2 + 20;
+
+    if (evolved[currentClass.id] > 0) {
+      const selected = options[evolved[currentClass.id] - 1];
+      ctx.font = 'bold 20px monospace';
+      ctx.fillStyle = selected.color;
+      ctx.fillText(`已选择进化路线：${selected.name}`, W / 2, H / 2);
+      ctx.font = '16px monospace';
+      ctx.fillStyle = '#fff';
+      ctx.fillText(selected.desc, W / 2, H / 2 + 40);
+      
+      uiButtons.push({ x: W/2 - 100, y: H * 0.75, w: 200, h: 56, action: 'closeEvo' });
+      drawButton(W/2 - 100, H * 0.75, 200, 56, '返回战斗', '#9ff');
+      return;
+    }
+
+    for (let i = 0; i < 2; i++) {
+      const opt = options[i];
+      const bx = startX + i * (cardW + gap);
+      const by = startY;
+
+      ctx.fillStyle = 'rgba(15, 25, 45, 0.95)';
+      roundRect(bx, by, cardW, cardH, 16); ctx.fill();
+      ctx.strokeStyle = opt.color;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = opt.color;
+      ctx.shadowBlur = 15;
+      roundRect(bx, by, cardW, cardH, 16); ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = opt.color;
+      ctx.beginPath();
+      ctx.arc(bx + cardW/2, by + 60, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.beginPath();
+      ctx.arc(bx + cardW/2 - 6, by + 54, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = 'bold 20px monospace';
+      ctx.fillStyle = '#fff';
+      ctx.fillText(opt.name, bx + cardW/2, by + 110);
+
+      ctx.font = '14px monospace';
+      ctx.fillStyle = 'rgba(180, 220, 255, 0.8)';
+      
+      const words = opt.desc.split('');
+      let line = '';
+      let lineY = by + 145;
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n];
+        const metrics = ctx.measureText(testLine);
+        if (metrics.width > cardW - 40 && n > 0) {
+          ctx.fillText(line, bx + cardW/2, lineY);
+          line = words[n];
+          lineY += 22;
+        } else {
+          line = testLine;
+        }
+      }
+      ctx.fillText(line, bx + cardW/2, lineY);
+
+      uiButtons.push({ x: bx, y: by, w: cardW, h: cardH, action: 'selectEvo', index: i + 1 });
+    }
+
+    uiButtons.push({ x: 16, y: 16, w: 90, h: 38, action: 'closeEvo' });
+    drawButton(16, 16, 90, 38, '← 返回', '#9ff');
+  }
+
+  function buyShopItem(index) {
+    const item = SHOP_ITEMS[index];
+    if (!item) return;
+    const lv = shopLv(item.id);
+    if (lv >= item.maxLv) return;
+    const cost = shopCost(item, lv);
+    if (coins < cost) return;
+    coins -= cost;
+    shopLevels[item.id] = lv + 1;
+
+    if (item.id === 'hp') {
+      player.maxHp += 20;
+      player.hp = Math.min(player.maxHp, player.hp + 20);
+    } else if (item.id === 'heal') {
+      player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.5);
+    }
+    burst(player.x, player.y, 10, '#ffd700', 240);
+    shake = 0.3;
+  }
+
+  function handleEvoSelect(index) {
+    evolved[currentClass.id] = index;
+    evoPoints--;
+    uiMode = 'playing';
+    shake = 1;
+    burst(player.x, player.y, 50, '#f6a', 400);
   }
 
   function drawShopScreen() {
@@ -1721,26 +2023,6 @@
     ctx.fillText('击杀敌人获得金币 · 强化立即生效 · 按 B 或 ESC 关闭', W / 2, H - 18);
   }
 
-  function buyShopItem(index) {
-    const item = SHOP_ITEMS[index];
-    if (!item) return;
-    const lv = shopLv(item.id);
-    if (lv >= item.maxLv) return;
-    const cost = shopCost(item, lv);
-    if (coins < cost) return;
-    coins -= cost;
-    shopLevels[item.id] = lv + 1;
-
-    if (item.id === 'hp') {
-      player.maxHp += 20;
-      player.hp = Math.min(player.maxHp, player.hp + 20);
-    } else if (item.id === 'heal') {
-      player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.5);
-    }
-    burst(player.x, player.y, 10, '#ffd700', 240);
-    shake = 0.3;
-  }
-
   function drawDevPanel() {
     if (!devMode) return;
     const px = 12, py = 180, pw = 210;
@@ -1758,7 +2040,7 @@
       { key: 'bossHpMul',    label: 'Boss血量', min: 0.1, max: 5,  step: 0.1 },
     ];
     const rowH = 28, headerH = 30, btnH = 32, gap = 8;
-    const ph = headerH + toggles.length * rowH + sliders.length * rowH + gap + btnH + 12;
+    const ph = headerH + toggles.length * rowH + sliders.length * rowH + gap + btnH * 2 + 18;
 
     ctx.save();
     ctx.fillStyle = 'rgba(8, 16, 28, 0.92)';
@@ -1834,6 +2116,9 @@
     drawButton(px + 10, iy, halfW, btnH, '生成Boss', '#f6a');
     uiButtons.push({ x: px + 10 + halfW + 6, y: iy, w: halfW, h: btnH, action: 'devClear' });
     drawButton(px + 10 + halfW + 6, iy, halfW, btnH, '清场', '#fa4');
+    
+    uiButtons.push({ x: px + 10, y: iy + btnH + 6, w: pw - 20, h: btnH, action: 'devEvo' });
+    drawButton(px + 10, iy + btnH + 6, pw - 20, btnH, '获取进化核心 +1', '#f6a');
 
     ctx.restore();
   }
@@ -1876,26 +2161,34 @@
       ctx.font = 'bold 40px monospace';
       ctx.fillStyle = '#9ff';
       ctx.shadowColor = '#4af'; ctx.shadowBlur = 20;
-      ctx.fillText('已暂停', W / 2, H * 0.22);
+      ctx.fillText('已暂停', W / 2, H * 0.2);
       ctx.shadowBlur = 0;
       ctx.font = '13px monospace';
       ctx.fillStyle = 'rgba(150, 190, 255, 0.65)';
-      ctx.fillText('按 P 键继续', W / 2, H * 0.22 + 34);
+      ctx.fillText('按 P 键继续', W / 2, H * 0.2 + 34);
 
       const btnW = Math.min(220, W * 0.4);
-      const btnH = Math.min(52, H * 0.075);
-      const startY = H * 0.33;
-      const gap = 20;
+      const btnH = Math.min(50, H * 0.07);
+      const startY = H * 0.3;
+      const gap = 16;
       uiButtons.push({ x: W/2 - btnW/2, y: startY, w: btnW, h: btnH, action: 'resume' });
       drawButton(W/2 - btnW/2, startY, btnW, btnH, '继续游戏', '#4af');
-      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap), w: btnW, h: btnH, action: 'openShop' });
-      drawButton(W/2 - btnW/2, startY + (btnH + gap), btnW, btnH, '🛒 商城', '#ffd700');
-      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 2, w: btnW, h: btnH, action: 'changeClass' });
-      drawButton(W/2 - btnW/2, startY + (btnH + gap) * 2, btnW, btnH, '重新选择', '#9ff');
-      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 3, w: btnW, h: btnH, action: 'openSettings' });
-      drawButton(W/2 - btnW/2, startY + (btnH + gap) * 3, btnW, btnH, '设置', '#fff');
-      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 4, w: btnW, h: btnH, action: 'menu' });
-      drawButton(W/2 - btnW/2, startY + (btnH + gap) * 4, btnW, btnH, '返回主菜单', '#f55');
+      
+      // 暂停界面常驻进化按钮
+      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap), w: btnW, h: btnH, action: 'openEvo' });
+      drawButton(W/2 - btnW/2, startY + (btnH + gap), btnW, btnH, '🧬 职业进化', evoPoints > 0 ? '#f6a' : '#556');
+      
+      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 2, w: btnW, h: btnH, action: 'openShop' });
+      drawButton(W/2 - btnW/2, startY + (btnH + gap) * 2, btnW, btnH, '🛒 商城', '#ffd700');
+      
+      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 3, w: btnW, h: btnH, action: 'changeClass' });
+      drawButton(W/2 - btnW/2, startY + (btnH + gap) * 3, btnW, btnH, '重新选择', '#9ff');
+      
+      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 4, w: btnW, h: btnH, action: 'openSettings' });
+      drawButton(W/2 - btnW/2, startY + (btnH + gap) * 4, btnW, btnH, '设置', '#fff');
+      
+      uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 5, w: btnW, h: btnH, action: 'menu' });
+      drawButton(W/2 - btnW/2, startY + (btnH + gap) * 5, btnW, btnH, '返回主菜单', '#f55');
     }
   }
 
@@ -1971,11 +2264,11 @@
 
     ctx.font = `${Math.min(13, W * 0.015)}px monospace`;
     ctx.fillStyle = 'rgba(150, 180, 220, 0.5)';
-    ctx.fillText('击杀敌人获得金币 · 商城强化 · 主动技能', W / 2, dlBtnY + dlBtnH + 36);
+    ctx.fillText('击杀敌人获得金币 · 商城强化 · 职业专属进化', W / 2, dlBtnY + dlBtnH + 36);
 
     ctx.font = '11px monospace';
     ctx.fillStyle = 'rgba(100, 130, 180, 0.5)';
-    ctx.fillText('v2.7 · 狙击可拖动瞄准 · F9 开发者模式 · B 商城 · P 暂停', W / 2, H - 20);
+    ctx.fillText('v3.0 · 常驻进化入口 · F9 开发者 · E 进化 · B 商城 · P 暂停', W / 2, H - 20);
   }
 
   function layoutClassCards() {
@@ -2152,7 +2445,7 @@
     if (currentClass) {
       ctx.font = `bold ${Math.min(15, W * 0.018)}px monospace`;
       ctx.fillStyle = currentClass.color;
-      ctx.fillText(currentClass.name + ' · ' + currentDiff.name, W / 2, H / 2 + 45);
+      ctx.fillText(currentClass.name + (evolved[currentClass.id] > 0 ? ' [进化]' : '') + ' · ' + currentDiff.name, W / 2, H / 2 + 45);
     }
     if (deadTime > 0.8) {
       const btnW = Math.min(170, W * 0.32);
@@ -2188,6 +2481,8 @@
         drawPauseScreen();
       } else if (uiMode === 'shop') {
         drawShopScreen();
+      } else if (uiMode === 'evolution') {
+        drawEvoScreen();
       } else if (uiMode === 'dead') {
         drawGameOver();
       }
@@ -2240,6 +2535,14 @@
     }
     else if (btn.action === 'closeShop') { uiMode = 'playing'; }
     else if (btn.action === 'buyItem') { buyShopItem(btn.index); }
+    else if (btn.action === 'openEvo') {
+      uiMode = 'evolution';
+      joyMove.active = false; joyAim.active = false;
+      mouse.down = false;
+      sniperAiming = false;
+    }
+    else if (btn.action === 'closeEvo') { uiMode = 'playing'; }
+    else if (btn.action === 'selectEvo') { handleEvoSelect(btn.index); }
     else if (btn.action === 'devToggle') { cheats[btn.key] = !cheats[btn.key]; }
     else if (btn.action === 'devAdj') {
       let v = cheats[btn.key] + btn.delta;
@@ -2248,6 +2551,7 @@
     }
     else if (btn.action === 'devBoss') { if (!boss && uiMode === 'playing') spawnBoss(); }
     else if (btn.action === 'devClear') { enemies.length = 0; enemyBullets.length = 0; }
+    else if (btn.action === 'devEvo') { evoPoints++; }
   }
 
   function updateJoy(j, x, y) {
@@ -2265,7 +2569,6 @@
     const x = e.clientX, y = e.clientY;
     for (const btn of uiButtons) {
       if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
-        // 狙击手按钮特殊处理：按下不松手进入瞄准状态
         if (btn.action === 'skill' && currentClass && currentClass.id === 'sniper') {
           enterSniperAim();
         } else {
@@ -2302,14 +2605,12 @@
   }
 
   function onPointerUp(e) {
-    // 如果狙击手正在瞄准，松开手指/鼠标时发射
     if (sniperAiming) {
       if (e.pointerType === 'mouse') {
         mouse.x = e.clientX; mouse.y = e.clientY;
       }
       releaseSniperLaser();
     }
-
     if (e.pointerType === 'mouse') { if (e.button === 0) mouse.down = false; return; }
     if (joyMove.active && e.pointerId === joyMove.id) { joyMove.active = false; joyMove.dx = 0; joyMove.dy = 0; }
     if (joyAim.active && e.pointerId === joyAim.id) { joyAim.active = false; joyAim.dx = 0; joyAim.dy = 0; }
@@ -2347,6 +2648,10 @@
       if (e.code === 'KeyB' || e.code === 'Escape') {
         uiMode = 'playing';
       }
+    } else if (uiMode === 'evolution') {
+      if (e.code === 'Escape') {
+        uiMode = 'playing';
+      }
     } else if (uiMode === 'playing') {
       if (e.code === 'KeyP') {
         uiMode = 'paused';
@@ -2363,6 +2668,13 @@
         sniperAiming = false;
         return;
       }
+      if (e.code === 'KeyE') {
+        uiMode = 'evolution';
+        joyMove.active = false; joyAim.active = false;
+        mouse.down = false;
+        sniperAiming = false;
+        return;
+      }
       if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         useActiveSkill();
       }
@@ -2372,8 +2684,6 @@
   });
   window.addEventListener('keyup', e => {
     keys[e.code] = false;
-    
-    // 狙击手松开空格/Shift时发射激光
     if ((e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && sniperAiming) {
       releaseSniperLaser();
     }
