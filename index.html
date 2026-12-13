@@ -64,7 +64,7 @@
     { 
       id: 'assault', name: '突击手', desc: '均衡作战',
       color: '#4af', glow: '#4af',
-      speed: 255, hp: 100, fireCd: 0.28, bulletSpeed: 820, bulletR: 3, damage: 1, multi: 1, spread: 0,
+      speed: 255, hp: 100, fireCd: 0.38, bulletSpeed: 820, bulletR: 3, damage: 1.2, multi: 1, spread: 0,
       skillCd: 8, skillName: '战术翻滚',
       passiveName: '战术纪律', passiveDesc: '生命值>50%时射速+20%',
     },
@@ -98,7 +98,6 @@
     },
   ];
 
-  // ===== 商城强化 =====
   const SHOP_ITEMS = [
     { id: 'dmg',   name: '伤害强化', desc: '玩家伤害 +20%',       baseCost: 30, costGrow: 1.55, maxLv: 10 },
     { id: 'rate',  name: '射速强化', desc: '射击冷却 -10%',       baseCost: 30, costGrow: 1.55, maxLv: 10 },
@@ -141,7 +140,12 @@
   
   let sniperStreak = 0;
   let sniperTarget = null;
-  let sniperUltActive = false;
+  
+  // ===== 狙击手大招瞄准状态 =====
+  let sniperAiming = false;
+  let sniperAimStartX = 0;
+  let sniperAimStartY = 0;
+
   let rogueCombo = 0;
   let rogueComboTimer = 0;
 
@@ -161,7 +165,6 @@
     bossHpMul: 1.0,
   };
 
-  // ===== 商城状态 =====
   let coins = 0;
   let shopLevels = {};
 
@@ -170,7 +173,6 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const dist2 = (x1, y1, x2, y2) => (x1-x2)*(x1-x2) + (y1-y2)*(y1-y2);
 
-  // ===== 商城加成 =====
   function shopLv(id) { return shopLevels[id] || 0; }
   function shopDmgMul()     { return 1 + shopLv('dmg') * 0.20; }
   function shopFireRateMul(){ return Math.pow(0.90, shopLv('rate')); }
@@ -262,7 +264,6 @@
     growBonusW = 0; growBonusH = 0;
     clampWindow();
 
-    // 商城重置
     coins = 30;
     shopLevels = {};
 
@@ -284,7 +285,7 @@
     playerShield = 0;
     sniperStreak = 0;
     sniperTarget = null;
-    sniperUltActive = false;
+    sniperAiming = false;
     rogueCombo = 0;
     rogueComboTimer = 0;
 
@@ -334,8 +335,9 @@
     clampWindow();
   }
 
+  // 调整 Boss 血量成长及弹幕密度
   function spawnBoss() {
-    const baseHp = 90 + bossCount * 50 + Math.floor(elapsed * 0.5);
+    const baseHp = 80 + bossCount * 35 + Math.floor(elapsed * 0.3);
     const hp = Math.max(40, Math.round(baseHp * currentDiff.hpMul * cheats.bossHpMul));
     boss = {
       x: win.x + win.w / 2,
@@ -369,7 +371,7 @@
     if (maxY > minY) boss.y = clamp(boss.y, minY, maxY);
 
     boss.phase = (boss.hp / boss.maxHp) < 0.5 ? 1 : 0;
-    const speedMul = boss.phase === 1 ? 1.4 : 1.0;
+    const speedMul = boss.phase === 1 ? 1.3 : 1.0;
 
     boss.modeTimer -= dt;
     if (boss.modeTimer <= 0) {
@@ -377,7 +379,7 @@
       let next = modes[Math.floor(Math.random() * modes.length)];
       if (next === boss.mode) next = modes[(modes.indexOf(next) + 1) % modes.length];
       boss.mode = next;
-      boss.modeTimer = rand(2.4, 3.4) / speedMul;
+      boss.modeTimer = rand(2.8, 4.0) / speedMul;  // 延长模式切换时间
       boss.fireTimer = 0.35;
     }
 
@@ -387,21 +389,21 @@
     const aimAt = Math.atan2(player.y - boss.y, player.x - boss.x);
 
     if (boss.mode === 'ring') {
-      const count = boss.phase === 1 ? 22 : 16;
-      const speed = 160 + boss.level * 8;
+      const count = boss.phase === 1 ? 18 : 12;  // 减少环形子弹数量
+      const speed = 140 + boss.level * 6;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2 + boss.t * 0.3;
         enemyBullets.push({
           x: boss.x + Math.cos(a) * boss.r * 0.8,
           y: boss.y + Math.sin(a) * boss.r * 0.8,
           vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
-          r: 6, dmg: 12, color: '#ff44aa'
+          r: 6, dmg: 10, color: '#ff44aa'
         });
       }
-      boss.fireTimer = 1.6 / speedMul;
+      boss.fireTimer = 2.0 / speedMul;  // 延长发射间隔
     } else if (boss.mode === 'spiral') {
       const arms = boss.phase === 1 ? 3 : 2;
-      const speed = 170 + boss.level * 8;
+      const speed = 150 + boss.level * 6;
       for (let k = 0; k < arms; k++) {
         const a = boss.spiralAngle + k * Math.PI * 2 / arms;
         enemyBullets.push({
@@ -411,23 +413,23 @@
           r: 5, dmg: 10, color: '#cc66ff'
         });
       }
-      boss.spiralAngle += 0.42 * speedMul;
-      boss.fireTimer = 0.16;
+      boss.spiralAngle += 0.45 * speedMul;
+      boss.fireTimer = 0.22;  // 延长螺旋发射间隔
     } else if (boss.mode === 'aimed') {
-      const shots = boss.phase === 1 ? 5 : 3;
+      const shots = boss.phase === 1 ? 4 : 3;
       const spread = 0.28;
       for (let i = 0; i < shots; i++) {
         const off = (i - (shots - 1) / 2) * spread;
         const a = aimAt + off;
-        const speed = 260;
+        const speed = 230;
         enemyBullets.push({
           x: boss.x + Math.cos(a) * boss.r,
           y: boss.y + Math.sin(a) * boss.r,
           vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
-          r: 7, dmg: 15, color: '#ff8844'
+          r: 7, dmg: 12, color: '#ff8844'
         });
       }
-      boss.fireTimer = 1.0 / speedMul;
+      boss.fireTimer = 1.4 / speedMul;
     }
   }
 
@@ -480,10 +482,115 @@
     if (player.hp <= 0) die();
   }
 
+  // ==== 狙击手大招：进入/退出瞄准，发射激光 ====
+  function enterSniperAim() {
+    if (currentClass.id !== 'sniper') return;
+    if (sniperAiming) return;
+    if (currentDiff.id !== 'hard' && !devMode) return;
+    if (skillCooldown > 0 && !cheats.infSkill) return;
+    
+    sniperAiming = true;
+    sniperAimStartX = mouse.x;
+    sniperAimStartY = mouse.y;
+    skillCooldown = currentClass.skillCd * shopSkillCdMul();
+    skillCdMax = skillCooldown;
+  }
+
+  function releaseSniperLaser() {
+    if (!sniperAiming) return;
+    sniperAiming = false;
+
+    const distMoved = Math.hypot(mouse.x - sniperAimStartX, mouse.y - sniperAimStartY);
+    
+    // 1. 自动锁敌逻辑
+    if (distMoved < 20) {
+      let best = null, bestD = 1200 * 1200;
+      for (const e of enemies) {
+        if (e.frozen > 0) continue;
+        const d = dist2(player.x, player.y, e.x, e.y);
+        if (d < bestD) { bestD = d; best = e; }
+      }
+      if (boss && boss.entering <= 0) {
+        const d = dist2(player.x, player.y, boss.x, boss.y);
+        if (d < bestD) { bestD = d; best = boss; }
+      }
+      
+      if (best) {
+        aimAngle = Math.atan2(best.y - player.y, best.x - player.x);
+      }
+    }
+
+    // 2. 发射贯穿激光
+    const laserLen = Math.hypot(W, H) * 1.5;
+    const endX = player.x + Math.cos(aimAngle) * laserLen;
+    const endY = player.y + Math.sin(aimAngle) * laserLen;
+    const laserHalfW = 14;
+
+    lasers.push({
+      x1: player.x, y1: player.y,
+      x2: endX, y2: endY,
+      life: 0.25, maxLife: 0.25,
+      width: 30,
+    });
+
+    const baseDmg = currentClass.damage * 10;
+
+    for (let j = enemies.length - 1; j >= 0; j--) {
+      const e = enemies[j];
+      const d = pointToSegmentDist(e.x, e.y, player.x, player.y, endX, endY);
+      if (d < e.r + laserHalfW) {
+        let dmg = baseDmg * cheats.playerDmgMul * shopDmgMul();
+        if (e.frozen > 0) dmg *= 1.5;
+        if (e === lockedTarget && sniperStreak > 1) {
+          dmg *= (1 + (sniperStreak - 1) * 0.25);
+        }
+        if (cheats.oneShot) dmg *= 1000;
+        e.hp -= dmg;
+        if (e.hp <= 0) {
+          const def = ENEMY_DEFS[e.type];
+          score += def.score * e.lvl * (cheats.scoreMul ? 10 : 1);
+          coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
+          burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
+          enemies.splice(j, 1);
+        } else {
+          burst(e.x, e.y, 5, '#ffe080', 220);
+        }
+      }
+    }
+
+    if (boss && boss.entering <= 0) {
+      const d = pointToSegmentDist(boss.x, boss.y, player.x, player.y, endX, endY);
+      if (d < boss.r + laserHalfW) {
+        let dmg = baseDmg * cheats.playerDmgMul * shopDmgMul();
+        if (cheats.oneShot) dmg *= 1000;
+        boss.hp -= dmg;
+        burst(boss.x, boss.y, 20, '#fff', 320);
+        if (boss.hp <= 0) {
+          const reward = (500 + boss.level * 200) * (cheats.scoreMul ? 10 : 1);
+          score += reward;
+          coins += Math.round((100 + boss.level * 60) * shopCoinMul());
+          burst(boss.x, boss.y, 70, boss.phase === 1 ? '#ff4488' : '#cc66ff', 520);
+          shake = 1;
+          boss = null;
+          bossSpawnTimer = 45;
+        }
+      }
+    }
+
+    shake = 0.6;
+    burst(player.x, player.y, 20, '#9f6', 320);
+  }
+
   function useActiveSkill() {
     if (currentDiff.id !== 'hard' && !devMode) return;
     if (skillCooldown > 0 && !cheats.infSkill) return;
     if (uiMode !== 'playing') return;
+    
+    if (currentClass.id === 'sniper') {
+      enterSniperAim();
+      return;
+    }
+
     skillCooldown = currentClass.skillCd * shopSkillCdMul();
     skillCdMax = skillCooldown;
     
@@ -501,66 +608,6 @@
       player.x = clamp(player.x, win.x + pr, win.x + win.w - pr);
       player.y = clamp(player.y, win.y + pr, win.y + win.h - pr);
       burst(player.x, player.y, 15, currentClass.color, 200);
-      
-    } else if (currentClass.id === 'sniper') {
-      const laserLen = Math.hypot(W, H) * 1.5;
-      const endX = player.x + Math.cos(aimAngle) * laserLen;
-      const endY = player.y + Math.sin(aimAngle) * laserLen;
-      const laserHalfW = 14;
-
-      lasers.push({
-        x1: player.x, y1: player.y,
-        x2: endX, y2: endY,
-        life: 0.25, maxLife: 0.25,
-        width: 30,
-      });
-
-      const baseDmg = currentClass.damage * 10;
-
-      for (let j = enemies.length - 1; j >= 0; j--) {
-        const e = enemies[j];
-        const d = pointToSegmentDist(e.x, e.y, player.x, player.y, endX, endY);
-        if (d < e.r + laserHalfW) {
-          let dmg = baseDmg * cheats.playerDmgMul * shopDmgMul();
-          if (e.frozen > 0) dmg *= 1.5;
-          if (e === lockedTarget && sniperStreak > 1) {
-            dmg *= (1 + (sniperStreak - 1) * 0.25);
-          }
-          if (cheats.oneShot) dmg *= 1000;
-          e.hp -= dmg;
-          if (e.hp <= 0) {
-            const def = ENEMY_DEFS[e.type];
-            score += def.score * e.lvl * (cheats.scoreMul ? 10 : 1);
-            coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
-            burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
-            enemies.splice(j, 1);
-          } else {
-            burst(e.x, e.y, 5, '#ffe080', 220);
-          }
-        }
-      }
-
-      if (boss && boss.entering <= 0) {
-        const d = pointToSegmentDist(boss.x, boss.y, player.x, player.y, endX, endY);
-        if (d < boss.r + laserHalfW) {
-          let dmg = baseDmg * cheats.playerDmgMul * shopDmgMul();
-          if (cheats.oneShot) dmg *= 1000;
-          boss.hp -= dmg;
-          burst(boss.x, boss.y, 20, '#fff', 320);
-          if (boss.hp <= 0) {
-            const reward = (500 + boss.level * 200) * (cheats.scoreMul ? 10 : 1);
-            score += reward;
-            coins += Math.round((100 + boss.level * 60) * shopCoinMul());
-            burst(boss.x, boss.y, 70, boss.phase === 1 ? '#ff4488' : '#cc66ff', 520);
-            shake = 1;
-            boss = null;
-            bossSpawnTimer = 45;
-          }
-        }
-      }
-
-      shake = 0.6;
-      burst(player.x, player.y, 20, '#9f6', 320);
       
     } else if (currentClass.id === 'tank') {
       playerShield = 40;
@@ -738,7 +785,7 @@
       shooting = mouse.down;
     }
 
-    if (currentClass.id === 'sniper' && isAiming) {
+    if (currentClass.id === 'sniper' && isAiming && !sniperAiming) {
       let bestE = null;
       let bestScore = Infinity;
       const maxLockDist = 800;
@@ -782,14 +829,29 @@
         aimAngle = baseAngle;
       }
     } else {
-      lockedTarget = null;
-      aimAngle = baseAngle;
+      if (!sniperAiming) {
+        lockedTarget = null;
+        aimAngle = baseAngle;
+      }
+    }
+
+    // 狙击手正在拖动瞄准时，跟随鼠标/摇杆
+    if (sniperAiming) {
+      if (joyAim.active) {
+        // 如果正在拖右摇杆
+        if (joyAim.dx !== 0 || joyAim.dy !== 0) {
+          aimAngle = Math.atan2(joyAim.dy, joyAim.dx);
+        }
+      } else {
+        // 鼠标/触屏拖动
+        aimAngle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+      }
     }
 
     updateClones(dt);
 
     fireTimer -= dt;
-    if (shooting && fireTimer <= 0) {
+    if (shooting && fireTimer <= 0 && !sniperAiming) {
       let cd = currentClass.fireCd * shopFireRateMul();
       if (currentClass.id === 'assault' && player.hp > player.maxHp * 0.5) cd *= 0.8;
       if (currentClass.id === 'rogue') cd *= (1 - rogueCombo * 0.08);
@@ -1017,6 +1079,7 @@
     player.hp = 0;
     uiMode = 'dead';
     deadTime = 0;
+    sniperAiming = false;
     burst(player.x, player.y, 32, '#6cf', 420);
     shake = 1;
   }
@@ -1071,6 +1134,22 @@
       for (let x = win.x; x <= win.x + win.w; x += gs2) { ctx.moveTo(x, win.y); ctx.lineTo(x, win.y + win.h); }
       for (let y = win.y; y <= win.y + win.h; y += gs2) { ctx.moveTo(win.x, y); ctx.lineTo(win.x + win.w, y); }
       ctx.stroke();
+
+      // 绘制狙击手瞄准辅助线
+      if (sniperAiming) {
+        const laserLen = Math.hypot(W, H) * 1.5;
+        const endX = player.x + Math.cos(aimAngle) * laserLen;
+        const endY = player.y + Math.sin(aimAngle) * laserLen;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(159, 246, 102, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.moveTo(player.x, player.y);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       for (const e of enemies) drawEnemy(e);
       if (boss) drawBoss();
@@ -1250,6 +1329,11 @@
       ctx.strokeStyle = `rgba(252, 200, 100, ${0.4 + Math.sin(performance.now()/120)*0.25})`;
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, r + 9, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (currentClass.id === 'sniper' && sniperAiming) {
+      ctx.strokeStyle = `rgba(159, 246, 102, ${0.6 + Math.sin(performance.now()/80)*0.3})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, r + 7, 0, Math.PI * 2); ctx.stroke();
     }
 
     const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.5);
@@ -1452,7 +1536,6 @@
     ctx.fillRect(btnX + 12, btnY + 10, 4, 16);
     ctx.fillRect(btnX + 20, btnY + 10, 4, 16);
 
-    // 商城按钮
     uiButtons.push({ x: btnX, y: btnY + 44, w: btnSize, h: btnSize, action: 'openShop' });
     ctx.fillStyle = 'rgba(15, 25, 45, 0.8)';
     roundRect(btnX, btnY + 44, btnSize, btnSize, 8); ctx.fill();
@@ -1491,7 +1574,7 @@
       roundRect(sBtnX, sBtnY, sBtnSize, sBtnSize, 12); ctx.stroke();
       ctx.shadowBlur = 0;
       
-      if (skillCooldown > 0) {
+      if (skillCooldown > 0 && !sniperAiming) {
         ctx.fillStyle = 'rgba(0,0,0,0.65)';
         ctx.beginPath();
         ctx.moveTo(sBtnX + sBtnSize/2, sBtnY + sBtnSize/2);
@@ -1499,11 +1582,14 @@
         ctx.fill();
       }
       
-      ctx.fillStyle = skillCooldown > 0 ? '#999' : '#fff';
+      ctx.fillStyle = (skillCooldown > 0 && !sniperAiming) ? '#999' : '#fff';
       ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      if (skillCooldown > 0) {
+      if (sniperAiming) {
+        ctx.fillStyle = '#9f6';
+        ctx.fillText('瞄准中', sBtnX + sBtnSize/2, sBtnY + sBtnSize/2);
+      } else if (skillCooldown > 0) {
         ctx.fillText(Math.ceil(skillCooldown) + 's', sBtnX + sBtnSize/2, sBtnY + sBtnSize/2);
       } else {
         const name = currentClass.skillName;
@@ -1526,13 +1612,12 @@
       ctx.font = '12px monospace';
       ctx.fillStyle = `rgba(150, 190, 255, ${0.55 * (1 - elapsed / 6)})`;
       const tip = isTouch
-        ? '左侧移动 · 右侧瞄准 · 右上角进商城'
+        ? '左侧移动 · 右侧瞄准 · 狙击手长按技能拖动'
         : 'WASD移动 · 鼠标瞄准 · 空格技能 · B 商城 · P 暂停';
       ctx.fillText(tip, W / 2, H - 44);
     }
   }
 
-  // ===== 商城界面 =====
   function drawShopScreen() {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
     ctx.fillRect(0, 0, W, H);
@@ -1551,12 +1636,10 @@
     ctx.fillStyle = '#ffd700';
     ctx.fillText(`💰 ${coins}`, W / 2, titleY + 34);
 
-    // 返回
     const backW = 90, backH = 38;
     uiButtons.push({ x: 16, y: 16, w: backW, h: backH, action: 'closeShop' });
     drawButton(16, 16, backW, backH, '← 继续', '#9ff');
 
-    // 列表
     const topH = titleY + 66;
     const bottomH = 34;
     const available = H - topH - bottomH;
@@ -1585,26 +1668,22 @@
       ctx.lineWidth = 1.8;
       roundRect(listX, y, listW, rowH, 8); ctx.stroke();
 
-      // 名称
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.font = `bold ${nameSize}px monospace`;
       ctx.fillStyle = maxed ? '#9ab' : '#fff';
       ctx.fillText(item.name, listX + 12, y + rowH * 0.36);
 
-      // 描述
       ctx.font = `${descSize}px monospace`;
       ctx.fillStyle = 'rgba(160, 200, 255, 0.7)';
       ctx.fillText(item.desc, listX + 12, y + rowH * 0.72);
 
-      // 等级
       const lvText = item.maxLv >= 99 ? `Lv.${lv}` : `Lv.${lv}/${item.maxLv}`;
       ctx.textAlign = 'right';
       ctx.font = `bold ${descSize}px monospace`;
       ctx.fillStyle = '#9ff';
       ctx.fillText(lvText, listX + listW - 118, y + rowH * 0.36);
 
-      // 购买按钮
       const btnW = 100, btnH = Math.min(36, rowH - 8);
       const btnX = listX + listW - btnW - 8;
       const btnY = y + (rowH - btnH) / 2;
@@ -1896,7 +1975,7 @@
 
     ctx.font = '11px monospace';
     ctx.fillStyle = 'rgba(100, 130, 180, 0.5)';
-    ctx.fillText('v2.6 · 商城强化版 · F9 开发者模式 · B 商城 · P 暂停', W / 2, H - 20);
+    ctx.fillText('v2.7 · 狙击可拖动瞄准 · F9 开发者模式 · B 商城 · P 暂停', W / 2, H - 20);
   }
 
   function layoutClassCards() {
@@ -2142,6 +2221,7 @@
       isSettingsOpen = false;
       joyMove.active = false; joyAim.active = false;
       mouse.down = false;
+      sniperAiming = false;
     }
     else if (btn.action === 'resume') { uiMode = 'playing'; }
     else if (btn.action === 'changeClass') { uiMode = 'classSelect'; isSettingsOpen = false; }
@@ -2156,6 +2236,7 @@
       isSettingsOpen = false;
       joyMove.active = false; joyAim.active = false;
       mouse.down = false;
+      sniperAiming = false;
     }
     else if (btn.action === 'closeShop') { uiMode = 'playing'; }
     else if (btn.action === 'buyItem') { buyShopItem(btn.index); }
@@ -2184,7 +2265,12 @@
     const x = e.clientX, y = e.clientY;
     for (const btn of uiButtons) {
       if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
-        handleUIAction(btn);
+        // 狙击手按钮特殊处理：按下不松手进入瞄准状态
+        if (btn.action === 'skill' && currentClass && currentClass.id === 'sniper') {
+          enterSniperAim();
+        } else {
+          handleUIAction(btn);
+        }
         return;
       }
     }
@@ -2216,6 +2302,14 @@
   }
 
   function onPointerUp(e) {
+    // 如果狙击手正在瞄准，松开手指/鼠标时发射
+    if (sniperAiming) {
+      if (e.pointerType === 'mouse') {
+        mouse.x = e.clientX; mouse.y = e.clientY;
+      }
+      releaseSniperLaser();
+    }
+
     if (e.pointerType === 'mouse') { if (e.button === 0) mouse.down = false; return; }
     if (joyMove.active && e.pointerId === joyMove.id) { joyMove.active = false; joyMove.dx = 0; joyMove.dy = 0; }
     if (joyAim.active && e.pointerId === joyAim.id) { joyAim.active = false; joyAim.dx = 0; joyAim.dy = 0; }
@@ -2227,7 +2321,6 @@
   window.addEventListener('pointercancel', onPointerUp);
 
   window.addEventListener('keydown', e => {
-    // 开发者模式：F9
     if (e.code === 'F9') {
       e.preventDefault();
       devMode = !devMode;
@@ -2260,12 +2353,14 @@
         isSettingsOpen = false;
         joyMove.active = false; joyAim.active = false;
         mouse.down = false;
+        sniperAiming = false;
         return;
       }
       if (e.code === 'KeyB') {
         uiMode = 'shop';
         joyMove.active = false; joyAim.active = false;
         mouse.down = false;
+        sniperAiming = false;
         return;
       }
       if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -2275,13 +2370,21 @@
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     }
   });
-  window.addEventListener('keyup', e => { keys[e.code] = false; });
+  window.addEventListener('keyup', e => {
+    keys[e.code] = false;
+    
+    // 狙击手松开空格/Shift时发射激光
+    if ((e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && sniperAiming) {
+      releaseSniperLaser();
+    }
+  });
 
   window.addEventListener('blur', () => {
     mouse.down = false;
     for (const k in keys) keys[k] = false;
     joyMove.active = false; joyMove.dx = 0; joyMove.dy = 0;
     joyAim.active = false; joyAim.dx = 0; joyAim.dy = 0;
+    sniperAiming = false;
     if (uiMode === 'playing') {
       uiMode = 'paused';
       isSettingsOpen = false;
