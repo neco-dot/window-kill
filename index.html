@@ -62,35 +62,35 @@
   ];
 
   const CLASSES = [
-    { 
+    {
       id: 'assault', name: '突击手', desc: '均衡作战',
       color: '#4af', glow: '#4af',
       speed: 255, hp: 100, fireCd: 0.38, bulletSpeed: 820, bulletR: 3, damage: 1.2, multi: 1, spread: 0,
       skillCd: 8, skillName: '战术翻滚',
       passiveName: '战术纪律', passiveDesc: '生命值>50%时射速+20%',
     },
-    { 
+    {
       id: 'sniper', name: '狙击手', desc: '自动索敌·激光',
       color: '#9f6', glow: '#6d4',
       speed: 220, hp: 80, fireCd: 0.80, bulletSpeed: 1400, bulletR: 4, damage: 3.5, multi: 1, spread: 0,
       skillCd: 12, skillName: '绝杀激光',
       passiveName: '弱点洞悉', passiveDesc: '连击同目标增伤',
     },
-    { 
+    {
       id: 'tank', name: '坦克', desc: '坚如磐石',
       color: '#fa4', glow: '#f82',
       speed: 175, hp: 180, fireCd: 0.50, bulletSpeed: 700, bulletR: 5, damage: 2, multi: 1, spread: 0,
       skillCd: 10, skillName: '引力嘲讽',
       passiveName: '钢铁之躯', passiveDesc: '减伤20%，血量越低越快',
     },
-    { 
+    {
       id: 'mage', name: '法师', desc: '蓄力散射',
       color: '#c8f', glow: '#a4f',
       speed: 230, hp: 70, fireCd: 0.75, bulletSpeed: 750, bulletR: 2.5, damage: 1.5, multi: 3, spread: 0.35,
       skillCd: 9, skillName: '冰霜新星',
       passiveName: '魔力涌动', passiveDesc: '20%概率触发额外射击',
     },
-    { 
+    {
       id: 'rogue', name: '游侠', desc: '疾风连射',
       color: '#fc6', glow: '#fa4',
       speed: 295, hp: 80, fireCd: 0.26, bulletSpeed: 900, bulletR: 2, damage: 0.7, multi: 1, spread: 0.08,
@@ -161,10 +161,10 @@
   let skillCdMax = 1;
   let invincibleTime = 0;
   let playerShield = 0;
-  
+
   let sniperStreak = 0;
   let sniperTarget = null;
-  
+
   let sniperAiming = false;
   let sniperAimStartX = 0;
   let sniperAimStartY = 0;
@@ -188,13 +188,36 @@
     bossHpMul: 1.0,
   };
 
+  const DEV_PANEL = {
+    x: 12, y: 180, w: 210, h: 0, headerH: 30,
+    dragging: false, dragId: -1, grabDX: 0, grabDY: 0,
+  };
+
   let coins = 0;
   let shopLevels = {};
-  
+
   let evoPoints = 0;
   let evolved = { assault: 0, sniper: 0, tank: 0, mage: 0, rogue: 0 };
 
   const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  let isLandscape = false;
+  const HORIZONTAL_CARDS = isTouch;
+  const classScroll = { x: 0, minX: 0, need: false, geom: null };
+  const classDrag = { active: false, id: -1, startX: 0, startScroll: 0, moved: false, tapIndex: -1 };
+
+  function classCardArea() {
+    const diffY = H * 0.14;
+    const top = diffY + 36 + 48;
+    const bottom = H - 28;
+    return { top, bottom, h: Math.max(130, bottom - top) };
+  }
+  function resetClassScroll() {
+    classScroll.x = 0;
+    classDrag.active = false;
+    classDrag.tapIndex = -1;
+    classDrag.moved = false;
+  }
+
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const rand = (a, b) => a + Math.random() * (b - a);
   const dist2 = (x1, y1, x2, y2) => (x1-x2)*(x1-x2) + (y1-y2)*(y1-y2);
@@ -251,6 +274,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     maxWinW = W * CFG.maxWinRatio;
     maxWinH = H * CFG.maxWinRatio;
+    isLandscape = W >= H;
   }
 
   function winMinW() { return Math.min(CFG.minWin, W * 0.62); }
@@ -264,6 +288,23 @@
     if (win.y < 0) win.y = 0;
     if (win.x + win.w > W) win.x = W - win.w;
     if (win.y + win.h > H) win.y = H - win.h;
+  }
+
+  let fullscreenRequested = false;
+  function tryEnterFullscreen() {
+    if (fullscreenRequested) return;
+    fullscreenRequested = true;
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen || el.webkitRequestFullScreen || el.msRequestFullscreen;
+    if (req) {
+      try {
+        const r = req.call(el);
+        if (r && r.catch) r.catch(() => {});
+      } catch (_) {}
+    }
+    if (screen.orientation && screen.orientation.lock) {
+      try { screen.orientation.lock('landscape').catch(() => {}); } catch (_) {}
+    }
   }
 
   function startGame(classDef) {
@@ -306,7 +347,7 @@
     fireTimer = 0; enemyTimer = 0.6;
     edgeFlash = 0; shake = 0; deadTime = 0; lastT = 0;
     lockedTarget = null;
-    
+
     skillCooldown = 0;
     skillCdMax = currentClass.skillCd;
     invincibleTime = 0;
@@ -480,11 +521,11 @@
       if (dist2(x, y, player.x, player.y) > 110 * 110) { ok = true; break; }
     }
     if (!ok) { x = win.x + r + 6; y = win.y + r + 6; }
-    
+
     const maxHp = Math.max(1, Math.round(
       lvl * (lvl + 1) / 2 * def.hpMul * currentDiff.hpMul * cheats.enemyHpMul * timeHpScale()
     ));
-    
+
     enemies.push({
       x, y, r, lvl, type, hp: maxHp, maxHp,
       speed: def.speed * Math.pow(0.95, lvl - 1) * timeSpdScale(),
@@ -498,7 +539,7 @@
   function takeDamage(amt) {
     if (cheats.god) return;
     if (invincibleTime > 0) return;
-    
+
     if (currentClass.id === 'tank') amt *= 0.8;
     if (playerShield > 0) {
       playerShield -= amt;
@@ -506,9 +547,9 @@
     } else {
       player.hp -= amt;
     }
-    
+
     invincibleTime = Math.max(invincibleTime, CFG.hurtInvulnTime);
-    
+
     shake = 0.8;
     burst(player.x, player.y, 8, '#f55', 200);
     if (player.hp <= 0) die();
@@ -519,7 +560,7 @@
     if (sniperAiming) return;
     if (currentDiff.id !== 'hard' && !devMode) return;
     if (skillCooldown > 0 && !cheats.infSkill) return;
-    
+
     sniperAiming = true;
     sniperAimStartX = mouse.x;
     sniperAimStartY = mouse.y;
@@ -591,7 +632,7 @@
     sniperAiming = false;
 
     const distMoved = Math.hypot(mouse.x - sniperAimStartX, mouse.y - sniperAimStartY);
-    
+
     if (distMoved < 20) {
       let best = null, bestD = 1200 * 1200;
       for (const e of enemies) {
@@ -603,7 +644,7 @@
         const d = dist2(player.x, player.y, boss.x, boss.y);
         if (d < bestD) { bestD = d; best = boss; }
       }
-      
+
       if (best) {
         aimAngle = Math.atan2(best.y - player.y, best.x - player.x);
       }
@@ -625,7 +666,7 @@
     if (currentDiff.id !== 'hard' && !devMode) return;
     if (skillCooldown > 0 && !cheats.infSkill) return;
     if (uiMode !== 'playing') return;
-    
+
     if (currentClass.id === 'sniper') {
       enterSniperAim();
       return;
@@ -633,7 +674,7 @@
 
     skillCooldown = currentClass.skillCd * shopSkillCdMul();
     skillCdMax = skillCooldown;
-    
+
     if (currentClass.id === 'assault') {
       invincibleTime = Math.max(invincibleTime, 0.5);
       let dx = 0, dy = 0;
@@ -648,11 +689,11 @@
       player.x = clamp(player.x, win.x + pr, win.x + win.w - pr);
       player.y = clamp(player.y, win.y + pr, win.y + win.h - pr);
       burst(player.x, player.y, 15, currentClass.color, 200);
-      
+
     } else if (currentClass.id === 'tank') {
       playerShield = 40;
       burst(player.x, player.y, 30, currentClass.color, 300);
-      
+
       const pullRange = evolved.tank === 2 ? 400 : 200;
       for (const e of enemies) {
         const dx = player.x - e.x;
@@ -676,7 +717,7 @@
           b.y += dy / d * 200;
         }
       }
-      
+
     } else if (currentClass.id === 'mage') {
       let freezeTime = 2.5;
       if (evolved.mage === 2) freezeTime = 5.0;
@@ -684,7 +725,7 @@
       if (boss) boss.frozen = Math.max(boss.frozen || 0, freezeTime);
       burst(player.x, player.y, 40, '#6cf', 400);
       shake = 1;
-      
+
     } else if (currentClass.id === 'rogue') {
       let count = 2;
       if (evolved.rogue === 1) count = 4;
@@ -832,7 +873,7 @@
     if (keys['KeyA'] || keys['ArrowLeft']) mx--;
     if (keys['KeyD'] || keys['ArrowRight']) mx++;
     if (joyMove.active) { mx += joyMove.dx; my += joyMove.dy; }
-    
+
     let speedMul = shopSpeedMul();
     if (currentDiff.id === 'hard') speedMul *= 1.15;
     if (currentClass.id === 'tank') {
@@ -861,7 +902,7 @@
     let shooting = false;
     let baseAngle = aimAngle;
     let isAiming = false;
-    
+
     if (joyAim.active) {
       if (joyAim.dx !== 0 || joyAim.dy !== 0) {
         baseAngle = Math.atan2(joyAim.dy, joyAim.dx);
@@ -950,10 +991,10 @@
       }
 
       fireTimer = cd;
-      
+
       let count = currentClass.multi || 1;
       let spread = currentClass.spread !== undefined ? currentClass.spread : 0.16;
-      
+
       let mageChance = evolved.mage === 1 ? 0.5 : 0.2;
       let mageCount = evolved.mage === 1 ? 5 : 3;
 
@@ -966,7 +1007,7 @@
           const sy = player.y + Math.sin(a) * (pr + 2);
           bullets.push({ x: sx, y: sy, vx: Math.cos(a) * currentClass.bulletSpeed, vy: Math.sin(a) * currentClass.bulletSpeed, r: currentClass.bulletR, damage: currentClass.damage });
         }
-        count = mageCount; 
+        count = mageCount;
       }
 
       for (let k = 0; k < count; k++) {
@@ -974,7 +1015,7 @@
         const a = aimAngle + offset;
         const sx = player.x + Math.cos(a) * (pr + 2);
         const sy = player.y + Math.sin(a) * (pr + 2);
-        
+
         let bDmg = currentClass.damage;
         if (currentClass.id === 'assault' && evolved.assault === 1) bDmg *= 1.2;
 
@@ -994,7 +1035,7 @@
       let hitEnemy = false;
       const moveLen = Math.hypot(nx - b.x, ny - b.y);
       const steps = Math.max(1, Math.ceil(moveLen / 8));
-      
+
       outer:
       for (let k = 1; k <= steps; k++) {
         const t = k / steps;
@@ -1019,7 +1060,7 @@
               coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
               burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
               enemies.splice(j, 1);
-              
+
               if (currentClass.id === 'rogue') {
                 let comboMax = evolved.rogue === 2 ? 10 : 5;
                 rogueCombo = Math.min(comboMax, rogueCombo + 1);
@@ -1028,7 +1069,7 @@
             } else {
               burst(px, py, 3, '#ffe080', 170);
             }
-            
+
             if (currentClass.id === 'assault' && evolved.assault === 2) {
               triggerExplosion(px, py, 50, dmg * 0.5, '#f55');
             }
@@ -1043,7 +1084,7 @@
             if (cheats.oneShot) dmg *= 1000;
             boss.hp -= dmg;
             burst(px, py, 3, '#fff', 220);
-            
+
             if (currentClass.id === 'assault' && evolved.assault === 2) {
               triggerExplosion(px, py, 50, dmg * 0.5, '#f55');
             }
@@ -1063,11 +1104,11 @@
           }
         }
       }
-      if (hitEnemy) { 
-        if (!b.pierce) bullets.splice(i, 1); 
-        continue; 
+      if (hitEnemy) {
+        if (!b.pierce) bullets.splice(i, 1);
+        continue;
       }
-      
+
       b.x = nx; b.y = ny;
       let hitEdge = false;
       if (b.x - b.r < win.x) {
@@ -1114,7 +1155,7 @@
       e.t += dt;
       if (cheats.freeze) { e.rot += dt * 0.3; continue; }
       if (e.frozen > 0) { e.frozen -= dt; continue; }
-      
+
       e.rot += dt * (e.type === 'charger' ? 1.7 : 0.75);
       const dx = player.x - e.x;
       const dy = player.y - e.y;
@@ -1279,7 +1320,7 @@
         ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
         ctx.shadowBlur = 0;
       }
-      
+
       for (const ex of explosions) {
         const a = clamp(ex.life / ex.maxLife, 0, 1);
         ctx.save();
@@ -1442,7 +1483,7 @@
     if (invincibleTime > 0) {
       const flash = Math.sin(performance.now() / 30) > 0;
       ctx.globalAlpha = flash ? 0.3 : 1.0;
-      
+
       ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + Math.sin(performance.now()/100)*0.3})`;
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.stroke();
@@ -1492,7 +1533,7 @@
     ctx.moveTo(r + 13, 0); ctx.lineTo(r + 3, 5.5); ctx.lineTo(r + 3, -5.5);
     ctx.closePath(); ctx.fill();
     ctx.restore();
-    
+
     ctx.globalAlpha = 1.0;
   }
 
@@ -1501,7 +1542,7 @@
     const sides = e.lvl + 2;
     const wob = 1 + Math.sin(e.t * 4) * 0.05;
     const r = e.r * wob;
-    
+
     if (e.frozen > 0) {
       ctx.fillStyle = 'rgba(100, 200, 255, 0.4)';
       ctx.beginPath(); ctx.arc(e.x, e.y, r * 1.5, 0, Math.PI * 2); ctx.fill();
@@ -1531,7 +1572,7 @@
       ctx.fillStyle = def.color;
       ctx.fillRect(bx, by, bw * (e.hp / e.maxHp), bh);
     }
-    
+
     if (e.type === 'charger' && e.st === 'windup') {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.lineWidth = 2;
@@ -1583,16 +1624,16 @@
     const hr = clamp(player.hp / player.maxHp, 0, 1);
     ctx.fillStyle = hr > 0.5 ? '#4c6' : hr > 0.25 ? '#fc4' : '#f55';
     ctx.fillRect(pad, pad, barW * hr, barH);
-    
+
     if (playerShield > 0) {
       ctx.fillStyle = '#fa4';
       ctx.fillRect(pad, pad + barH, barW * clamp(playerShield/40, 0, 1), 4);
     }
-    
+
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
     ctx.lineWidth = 1;
     ctx.strokeRect(pad, pad, barW, barH);
-    
+
     ctx.font = 'bold 13px monospace';
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -1658,12 +1699,10 @@
       ctx.fillText(`BOSS  Lv.${boss.level}`, W / 2, by + bh / 2);
     }
 
-    // 右侧按钮群：暂停、商城、进化
     const btnSize = 36;
     const btnX = W - 20 - btnSize;
     const btnY = 100;
-    
-    // 暂停
+
     uiButtons.push({ x: btnX, y: btnY, w: btnSize, h: btnSize, action: 'pause' });
     ctx.fillStyle = 'rgba(15, 25, 45, 0.8)';
     roundRect(btnX, btnY, btnSize, btnSize, 8); ctx.fill();
@@ -1674,7 +1713,6 @@
     ctx.fillRect(btnX + 12, btnY + 10, 4, 16);
     ctx.fillRect(btnX + 20, btnY + 10, 4, 16);
 
-    // 商城
     uiButtons.push({ x: btnX, y: btnY + 44, w: btnSize, h: btnSize, action: 'openShop' });
     ctx.fillStyle = 'rgba(15, 25, 45, 0.8)';
     roundRect(btnX, btnY + 44, btnSize, btnSize, 8); ctx.fill();
@@ -1686,12 +1724,11 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('🛒', btnX + btnSize/2, btnY + 44 + btnSize/2);
 
-    // 进化（常驻，调整布局位置防止重叠）
     const eBtnSize = 44;
     const eBtnX = W - 24 - eBtnSize;
-    const eBtnY = H - 270; // 位于技能按钮上方
+    const eBtnY = H - 270;
     uiButtons.push({ x: eBtnX, y: eBtnY, w: eBtnSize, h: eBtnSize, action: 'openEvo' });
-    
+
     ctx.fillStyle = 'rgba(15, 25, 45, 0.9)';
     roundRect(eBtnX, eBtnY, eBtnSize, eBtnSize, 10); ctx.fill();
     ctx.strokeStyle = evoPoints > 0 ? '#f6a' : '#555';
@@ -1699,28 +1736,26 @@
     if (evoPoints > 0) { ctx.shadowColor = '#f6a'; ctx.shadowBlur = 15; }
     roundRect(eBtnX, eBtnY, eBtnSize, eBtnSize, 10); ctx.stroke();
     ctx.shadowBlur = 0;
-    
+
     ctx.fillStyle = evoPoints > 0 ? '#f6a' : '#888';
     ctx.font = 'bold 20px monospace';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('E', eBtnX + eBtnSize/2, eBtnY + eBtnSize/2 - 4);
     ctx.font = 'bold 10px monospace';
     ctx.fillText('进化', eBtnX + eBtnSize/2, eBtnY + eBtnSize/2 + 12);
-    
-    // 提示文字
+
     if (evoPoints > 0 && !evolved[currentClass.id]) {
       ctx.fillStyle = '#f6a';
       ctx.font = 'bold 12px monospace';
       ctx.fillText('按 E 进化', eBtnX - 40, eBtnY + eBtnSize/2);
     }
 
-    // 技能按钮
     const sBtnSize = 64;
     const sBtnX = W - 30 - sBtnSize;
     const sBtnY = H - 160 - sBtnSize;
     const skillDisabled = currentDiff.id !== 'hard' && !devMode;
     uiButtons.push({ x: sBtnX, y: sBtnY, w: sBtnSize, h: sBtnSize, action: 'skill' });
-    
+
     ctx.save();
     ctx.fillStyle = 'rgba(15, 25, 45, 0.85)';
     roundRect(sBtnX, sBtnY, sBtnSize, sBtnSize, 12); ctx.fill();
@@ -1741,7 +1776,7 @@
       if (skillCooldown <= 0) { ctx.shadowColor = currentClass.color; ctx.shadowBlur = 15; }
       roundRect(sBtnX, sBtnY, sBtnSize, sBtnSize, 12); ctx.stroke();
       ctx.shadowBlur = 0;
-      
+
       if (skillCooldown > 0 && !sniperAiming) {
         ctx.fillStyle = 'rgba(0,0,0,0.65)';
         ctx.beginPath();
@@ -1749,7 +1784,7 @@
         ctx.arc(sBtnX + sBtnSize/2, sBtnY + sBtnSize/2, sBtnSize, -Math.PI/2, -Math.PI/2 + (skillCooldown / skillCdMax) * Math.PI * 2);
         ctx.fill();
       }
-      
+
       ctx.fillStyle = (skillCooldown > 0 && !sniperAiming) ? '#999' : '#fff';
       ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
@@ -1833,7 +1868,7 @@
       ctx.font = '16px monospace';
       ctx.fillStyle = '#fff';
       ctx.fillText(selected.desc, W / 2, H / 2 + 40);
-      
+
       uiButtons.push({ x: W/2 - 100, y: H * 0.75, w: 200, h: 56, action: 'closeEvo' });
       drawButton(W/2 - 100, H * 0.75, 200, 56, '返回战斗', '#9ff');
       return;
@@ -1868,7 +1903,7 @@
 
       ctx.font = '14px monospace';
       ctx.fillStyle = 'rgba(180, 220, 255, 0.8)';
-      
+
       const words = opt.desc.split('');
       let line = '';
       let lineY = by + 145;
@@ -2025,7 +2060,15 @@
 
   function drawDevPanel() {
     if (!devMode) return;
-    const px = 12, py = 180, pw = 210;
+    const compact = (H < 560 || W < 760);
+    const pw = compact ? Math.min(190, W * 0.46) : 210;
+    const headerH = compact ? 24 : 30;
+    const rowH = compact ? 22 : 28;
+    const btnH = compact ? 26 : 32;
+    const gap = compact ? 5 : 8;
+    const font12 = compact ? 10 : 12;
+    const font11 = compact ? 9 : 11;
+
     const toggles = [
       { key: 'god', label: '上帝模式' },
       { key: 'oneShot', label: '一击必杀' },
@@ -2039,8 +2082,14 @@
       { key: 'enemyHpMul',   label: '怪物血量', min: 0.1, max: 5,  step: 0.1 },
       { key: 'bossHpMul',    label: 'Boss血量', min: 0.1, max: 5,  step: 0.1 },
     ];
-    const rowH = 28, headerH = 30, btnH = 32, gap = 8;
-    const ph = headerH + toggles.length * rowH + sliders.length * rowH + gap + btnH * 2 + 18;
+    const ph = headerH + toggles.length * rowH + sliders.length * rowH + gap + btnH * 2 + 12;
+
+    DEV_PANEL.w = pw;
+    DEV_PANEL.headerH = headerH;
+    DEV_PANEL.h = ph;
+    DEV_PANEL.x = clamp(DEV_PANEL.x, 0, Math.max(0, W - pw));
+    DEV_PANEL.y = clamp(DEV_PANEL.y, 0, Math.max(0, H - ph));
+    const px = DEV_PANEL.x, py = DEV_PANEL.y;
 
     ctx.save();
     ctx.fillStyle = 'rgba(8, 16, 28, 0.92)';
@@ -2051,41 +2100,48 @@
     roundRect(px, py, pw, ph, 10); ctx.stroke();
     ctx.shadowBlur = 0;
 
-    ctx.font = 'bold 12px monospace';
+    ctx.font = `bold ${font12}px monospace`;
     ctx.fillStyle = '#4f8';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText('[F9] 开发者模式', px + 12, py + headerH / 2 + 2);
+    ctx.fillText('≡ 开发者模式(拖动)', px + 10, py + headerH / 2 + 1);
 
     let iy = py + headerH;
     for (const it of toggles) {
       const on = cheats[it.key];
-      const bx = px + 10, bw = pw - 20;
-      uiButtons.push({ x: bx, y: iy, w: bw, h: rowH - 4, action: 'devToggle', key: it.key });
+      const bx2 = px + 8, bw = pw - 16;
+      uiButtons.push({ x: bx2, y: iy, w: bw, h: rowH - 4, action: 'devToggle', key: it.key });
       ctx.fillStyle = on ? 'rgba(60, 200, 100, 0.32)' : 'rgba(60, 80, 120, 0.32)';
-      roundRect(bx, iy, bw, rowH - 4, 5); ctx.fill();
+      roundRect(bx2, iy, bw, rowH - 4, 4); ctx.fill();
       ctx.strokeStyle = on ? '#4f8' : '#567';
-      ctx.lineWidth = 1.5;
-      roundRect(bx, iy, bw, rowH - 4, 5); ctx.stroke();
+      ctx.lineWidth = 1.2;
+      roundRect(bx2, iy, bw, rowH - 4, 4); ctx.stroke();
       ctx.fillStyle = on ? '#aff' : '#9ab';
-      ctx.font = '12px monospace';
+      ctx.font = `${font12}px monospace`;
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(`${on ? '●' : '○'} ${it.label}`, bx + 10, iy + (rowH - 4) / 2);
+      ctx.fillText(`${on ? '●' : '○'} ${it.label}`, bx2 + 8, iy + (rowH - 4) / 2);
       iy += rowH;
     }
 
     for (const sl of sliders) {
       const val = cheats[sl.key];
       const lblY = iy + (rowH - 4) / 2;
-      ctx.font = '11px monospace';
+      ctx.font = `${font11}px monospace`;
       ctx.fillStyle = '#9ab';
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(sl.label, px + 12, lblY);
+      ctx.fillText(sl.label, px + 10, lblY);
+
+      const bW = compact ? 22 : 26;
+      const bH = rowH - (compact ? 6 : 8);
+      const bY = iy + (rowH - 4 - bH) / 2;
+      const plusX = px + pw - 8 - bW;
+      const minusX = plusX - bW - 3;
+      const valRight = minusX - 4;
+
       ctx.fillStyle = '#cfe';
       ctx.textAlign = 'right';
-      ctx.fillText(val.toFixed(1) + 'x', px + 130, lblY);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(val.toFixed(1) + 'x', valRight, lblY);
 
-      const bY = iy + 2, bH = rowH - 8, bW = 26;
-      const minusX = px + 138;
       uiButtons.push({ x: minusX, y: bY, w: bW, h: bH, action: 'devAdj', key: sl.key, delta: -sl.step, min: sl.min, max: sl.max });
       ctx.fillStyle = 'rgba(60, 80, 120, 0.5)';
       roundRect(minusX, bY, bW, bH, 4); ctx.fill();
@@ -2096,7 +2152,6 @@
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('-', minusX + bW / 2, bY + bH / 2 + 1);
 
-      const plusX = px + 168;
       uiButtons.push({ x: plusX, y: bY, w: bW, h: bH, action: 'devAdj', key: sl.key, delta: sl.step, min: sl.min, max: sl.max });
       ctx.fillStyle = 'rgba(60, 80, 120, 0.5)';
       roundRect(plusX, bY, bW, bH, 4); ctx.fill();
@@ -2110,15 +2165,15 @@
       iy += rowH;
     }
 
-    iy += gap - 4;
-    const halfW = (pw - 30) / 2;
-    uiButtons.push({ x: px + 10, y: iy, w: halfW, h: btnH, action: 'devBoss' });
-    drawButton(px + 10, iy, halfW, btnH, '生成Boss', '#f6a');
-    uiButtons.push({ x: px + 10 + halfW + 6, y: iy, w: halfW, h: btnH, action: 'devClear' });
-    drawButton(px + 10 + halfW + 6, iy, halfW, btnH, '清场', '#fa4');
-    
-    uiButtons.push({ x: px + 10, y: iy + btnH + 6, w: pw - 20, h: btnH, action: 'devEvo' });
-    drawButton(px + 10, iy + btnH + 6, pw - 20, btnH, '获取进化核心 +1', '#f6a');
+    iy += gap - 2;
+    const halfW = (pw - 24) / 2;
+    uiButtons.push({ x: px + 8, y: iy, w: halfW, h: btnH, action: 'devBoss' });
+    drawButton(px + 8, iy, halfW, btnH, '生成Boss', '#f6a');
+    uiButtons.push({ x: px + 8 + halfW + 8, y: iy, w: halfW, h: btnH, action: 'devClear' });
+    drawButton(px + 8 + halfW + 8, iy, halfW, btnH, '清场', '#fa4');
+
+    uiButtons.push({ x: px + 8, y: iy + btnH + 5, w: pw - 16, h: btnH, action: 'devEvo' });
+    drawButton(px + 8, iy + btnH + 5, pw - 16, btnH, '获取进化核心 +1', '#f6a');
 
     ctx.restore();
   }
@@ -2173,20 +2228,19 @@
       const gap = 16;
       uiButtons.push({ x: W/2 - btnW/2, y: startY, w: btnW, h: btnH, action: 'resume' });
       drawButton(W/2 - btnW/2, startY, btnW, btnH, '继续游戏', '#4af');
-      
-      // 暂停界面常驻进化按钮
+
       uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap), w: btnW, h: btnH, action: 'openEvo' });
       drawButton(W/2 - btnW/2, startY + (btnH + gap), btnW, btnH, '🧬 职业进化', evoPoints > 0 ? '#f6a' : '#556');
-      
+
       uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 2, w: btnW, h: btnH, action: 'openShop' });
       drawButton(W/2 - btnW/2, startY + (btnH + gap) * 2, btnW, btnH, '🛒 商城', '#ffd700');
-      
+
       uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 3, w: btnW, h: btnH, action: 'changeClass' });
       drawButton(W/2 - btnW/2, startY + (btnH + gap) * 3, btnW, btnH, '重新选择', '#9ff');
-      
+
       uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 4, w: btnW, h: btnH, action: 'openSettings' });
       drawButton(W/2 - btnW/2, startY + (btnH + gap) * 4, btnW, btnH, '设置', '#fff');
-      
+
       uiButtons.push({ x: W/2 - btnW/2, y: startY + (btnH + gap) * 5, w: btnW, h: btnH, action: 'menu' });
       drawButton(W/2 - btnW/2, startY + (btnH + gap) * 5, btnW, btnH, '返回主菜单', '#f55');
     }
@@ -2268,10 +2322,32 @@
 
     ctx.font = '11px monospace';
     ctx.fillStyle = 'rgba(100, 130, 180, 0.5)';
-    ctx.fillText('v3.0 · 常驻进化入口 · F9 开发者 · E 进化 · B 商城 · P 暂停', W / 2, H - 20);
+    ctx.fillText('v3.1 · 手机全屏 · 面板自适应 · F9 开发者 · E 进化 · B 商城 · P 暂停', W / 2, H - 20);
   }
 
   function layoutClassCards() {
+    if (HORIZONTAL_CARDS) {
+      const area = classCardArea();
+      const n = CLASSES.length;
+      const gap = 14;
+      let cardH = clamp(area.h, 150, 290);
+      let cardW = Math.round(cardH / 1.5);
+      cardW = clamp(cardW, 150, Math.round(area.h * 0.95));
+      const rowW = n * cardW + (n - 1) * gap;
+      const totalW = rowW + gap * 2;
+      classScroll.need = totalW > W;
+      const start0 = classScroll.need ? gap : (W - rowW) / 2;
+      classScroll.minX = classScroll.need ? (W - totalW) : 0;
+      if (classScroll.need) classScroll.x = clamp(classScroll.x, classScroll.minX, 0);
+      else classScroll.x = 0;
+      classScroll.geom = { top: area.top, cardW, cardH, gap, start0 };
+      const positions = [];
+      for (let i = 0; i < n; i++) {
+        positions.push({ x: start0 + i * (cardW + gap) + classScroll.x,
+          y: area.top, w: cardW, h: cardH, index: i });
+      }
+      return positions;
+    }
     const n = CLASSES.length;
     const gap = 12;
     let cardW = 170, cardH = 260;
@@ -2312,7 +2388,7 @@
     ctx.shadowColor = cls.glow; ctx.shadowBlur = 10;
     roundRect(x, y, w, h, 12); ctx.stroke();
     ctx.shadowBlur = 0;
-    
+
     const iconY = y + h * 0.16;
     const iconR = w * 0.15;
     const g = ctx.createRadialGradient(x + w/2, iconY, 0, x + w/2, iconY, iconR * 2.2);
@@ -2324,7 +2400,7 @@
     ctx.shadowColor = cls.glow; ctx.shadowBlur = 15;
     ctx.beginPath(); ctx.arc(x + w/2, iconY, iconR, 0, Math.PI * 2); ctx.fill();
     ctx.shadowBlur = 0;
-    
+
     ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.beginPath();
     ctx.arc(x + w/2 - iconR * 0.3, iconY - iconR * 0.3, iconR * 0.3, 0, Math.PI * 2);
@@ -2335,7 +2411,7 @@
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText(cls.name, x + w / 2, y + h * 0.30);
-    
+
     const stats = [
       { label: 'HP', val: cls.hp / 200 },
       { label: '速度', val: cls.speed / 400 },
@@ -2378,7 +2454,7 @@
     ctx.fillStyle = 'rgba(200, 220, 255, 0.8)';
     ctx.font = `${skillSize}px monospace`;
     ctx.fillText(cls.skillName, x + w * 0.1 + 28, skillTop + lineH);
-    
+
     ctx.restore();
   }
 
@@ -2402,7 +2478,7 @@
     const totalW = 3 * diffBtnW + 2 * gap;
     const startX = W / 2 - totalW / 2;
     const diffY = H * 0.14;
-    
+
     for (let i = 0; i < DIFFICULTIES.length; i++) {
       const d = DIFFICULTIES[i];
       const bx = startX + i * (diffBtnW + gap);
@@ -2420,10 +2496,32 @@
     }
 
     const positions = layoutClassCards();
-    for (let i = 0; i < positions.length; i++) {
-      const p = positions[i];
-      uiButtons.push({ x: p.x, y: p.y, w: p.w, h: p.h, action: 'selectClass', index: p.index });
-      drawClassCard(p.x, p.y, p.w, p.h, CLASSES[p.index]);
+
+    if (HORIZONTAL_CARDS) {
+      const area = classCardArea();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, area.top - 6, W, area.bottom - area.top + 12);
+      ctx.clip();
+      for (let i = 0; i < positions.length; i++) {
+        const p = positions[i];
+        if (p.x + p.w < -20 || p.x > W + 20) continue;
+        drawClassCard(p.x, p.y, p.w, p.h, CLASSES[p.index]);
+      }
+      ctx.restore();
+      if (classScroll.need) {
+        ctx.font = '11px monospace';
+        ctx.fillStyle = 'rgba(150, 190, 255, 0.55)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('← 左右滑动查看更多 →', W / 2, area.bottom + 14);
+      }
+    } else {
+      for (let i = 0; i < positions.length; i++) {
+        const p = positions[i];
+        uiButtons.push({ x: p.x, y: p.y, w: p.w, h: p.h, action: 'selectClass', index: p.index });
+        drawClassCard(p.x, p.y, p.w, p.h, CLASSES[p.index]);
+      }
     }
   }
 
@@ -2504,9 +2602,13 @@
 
   function handleUIAction(btn) {
     uiButtons = [];
-    if (btn.action === 'start') { uiMode = 'classSelect'; }
+    DEV_PANEL.dragging = false;
+    DEV_PANEL.dragId = -1;
+    classDrag.active = false;
+
+    if (btn.action === 'start') { tryEnterFullscreen(); resetClassScroll(); uiMode = 'classSelect'; }
     else if (btn.action === 'download') { downloadGame(); }
-    else if (btn.action === 'back') { uiMode = 'menu'; }
+    else if (btn.action === 'back') { resetClassScroll(); uiMode = 'menu'; }
     else if (btn.action === 'diffSelect') { currentDiff = DIFFICULTIES[btn.index]; }
     else if (btn.action === 'selectClass') { startGame(CLASSES[btn.index]); }
     else if (btn.action === 'restart') { startGame(currentClass); }
@@ -2519,7 +2621,7 @@
       sniperAiming = false;
     }
     else if (btn.action === 'resume') { uiMode = 'playing'; }
-    else if (btn.action === 'changeClass') { uiMode = 'classSelect'; isSettingsOpen = false; }
+    else if (btn.action === 'changeClass') { resetClassScroll(); uiMode = 'classSelect'; isSettingsOpen = false; }
     else if (btn.action === 'openSettings') { isSettingsOpen = true; }
     else if (btn.action === 'closeSettings') { isSettingsOpen = false; }
     else if (btn.action === 'joyMinus') { settings.joyRadius = Math.max(40, settings.joyRadius - 8); }
@@ -2567,6 +2669,22 @@
 
   function onPointerDown(e) {
     const x = e.clientX, y = e.clientY;
+
+    // 1. 开发者面板 header 拖动（优先，支持鼠标与触摸）
+    if (devMode && uiMode === 'playing') {
+      const px = DEV_PANEL.x, py = DEV_PANEL.y;
+      if (x >= px && x <= px + DEV_PANEL.w && y >= py && y <= py + DEV_PANEL.headerH + 2) {
+        DEV_PANEL.dragging = true;
+        DEV_PANEL.dragId = e.pointerId;
+        DEV_PANEL.grabDX = x - px;
+        DEV_PANEL.grabDY = y - py;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        if (e.pointerType !== 'mouse') e.preventDefault();
+        return;
+      }
+    }
+
+    // 2. UI 按钮
     for (const btn of uiButtons) {
       if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
         if (btn.action === 'skill' && currentClass && currentClass.id === 'sniper') {
@@ -2577,6 +2695,23 @@
         return;
       }
     }
+
+    // 3. 移动端横排卡片：拖动 / 点击选择
+    if (HORIZONTAL_CARDS && uiMode === 'classSelect') {
+      const area = classCardArea();
+      if (y >= area.top - 10 && y <= area.bottom + 22) {
+        classDrag.active = true;
+        classDrag.id = e.pointerId;
+        classDrag.startX = x;
+        classDrag.startScroll = classScroll.x;
+        classDrag.moved = false;
+        classDrag.tapIndex = -1;
+        if (e.pointerType !== 'mouse') e.preventDefault();
+        return;
+      }
+    }
+
+    // 4. 游戏内操作
     if (uiMode === 'playing') {
       if (e.pointerType === 'mouse') {
         if (e.button === 0) mouse.down = true;
@@ -2597,6 +2732,24 @@
   }
 
   function onPointerMove(e) {
+    // 开发者面板拖动
+    if (DEV_PANEL.dragging && e.pointerId === DEV_PANEL.dragId) {
+      DEV_PANEL.x = clamp(e.clientX - DEV_PANEL.grabDX, 0, Math.max(0, W - DEV_PANEL.w));
+      const maxY = Math.max(0, H - (DEV_PANEL.h || DEV_PANEL.headerH));
+      DEV_PANEL.y = clamp(e.clientY - DEV_PANEL.grabDY, 0, maxY);
+      return;
+    }
+
+    // 横排卡片滑动
+    if (classDrag.active && e.pointerId === classDrag.id) {
+      const dx = e.clientX - classDrag.startX;
+      if (Math.abs(dx) > 8) classDrag.moved = true;
+      if (classDrag.moved && classScroll.need) {
+        classScroll.x = clamp(classDrag.startScroll + dx, classScroll.minX, 0);
+      }
+      return;
+    }
+
     if (uiMode !== 'playing') return;
     if (e.pointerType === 'mouse') { mouse.x = e.clientX; mouse.y = e.clientY; return; }
     const x = e.clientX, y = e.clientY;
@@ -2605,12 +2758,37 @@
   }
 
   function onPointerUp(e) {
+    if (DEV_PANEL.dragging && e.pointerId === DEV_PANEL.dragId) {
+      DEV_PANEL.dragging = false;
+      DEV_PANEL.dragId = -1;
+      try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      return;
+    }
+
+    if (classDrag.active && e.pointerId === classDrag.id) {
+      const wasMoved = classDrag.moved;
+      classDrag.active = false;
+      if (!wasMoved && uiMode === 'classSelect') {
+        const x = e.clientX, y = e.clientY;
+        const positions = layoutClassCards();
+        for (const p of positions) {
+          if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
+            tryEnterFullscreen();
+            startGame(CLASSES[p.index]);
+            return;
+          }
+        }
+      }
+      return;
+    }
+
     if (sniperAiming) {
       if (e.pointerType === 'mouse') {
         mouse.x = e.clientX; mouse.y = e.clientY;
       }
       releaseSniperLaser();
     }
+
     if (e.pointerType === 'mouse') { if (e.button === 0) mouse.down = false; return; }
     if (joyMove.active && e.pointerId === joyMove.id) { joyMove.active = false; joyMove.dx = 0; joyMove.dy = 0; }
     if (joyAim.active && e.pointerId === joyAim.id) { joyAim.active = false; joyAim.dx = 0; joyAim.dy = 0; }
@@ -2628,9 +2806,9 @@
       return;
     }
     if (uiMode === 'menu') {
-      if (e.code === 'Enter' || e.code === 'Space') { uiMode = 'classSelect'; }
+      if (e.code === 'Enter' || e.code === 'Space') { resetClassScroll(); uiMode = 'classSelect'; }
     } else if (uiMode === 'classSelect') {
-      if (e.code === 'Escape') { uiMode = 'menu'; }
+      if (e.code === 'Escape') { resetClassScroll(); uiMode = 'menu'; }
       const n = parseInt(e.key);
       if (n >= 1 && n <= CLASSES.length) startGame(CLASSES[n - 1]);
     } else if (uiMode === 'dead') {
@@ -2695,6 +2873,9 @@
     joyMove.active = false; joyMove.dx = 0; joyMove.dy = 0;
     joyAim.active = false; joyAim.dx = 0; joyAim.dy = 0;
     sniperAiming = false;
+    DEV_PANEL.dragging = false;
+    DEV_PANEL.dragId = -1;
+    classDrag.active = false;
     if (uiMode === 'playing') {
       uiMode = 'paused';
       isSettingsOpen = false;
