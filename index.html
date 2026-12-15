@@ -80,7 +80,7 @@
       id: 'tank', name: '坦克', desc: '坚如磐石',
       color: '#fa4', glow: '#f82',
       speed: 175, hp: 180, fireCd: 0.50, bulletSpeed: 700, bulletR: 5, damage: 2, multi: 1, spread: 0,
-      skillCd: 10, skillName: '引力嘲讽',
+      skillCd: 10, skillName: '震荡波',
       passiveName: '钢铁之躯', passiveDesc: '减伤20%，血量越低越快',
     },
     {
@@ -99,28 +99,250 @@
     },
   ];
 
-  const EVOLUTIONS = {
+  const EVO_TIERS = 3;
+
+  // 三级进化树：每阶二选一，2 → 4 → 8 条终极分支
+  // mul = 倍率叠加, add = 数值叠加, flag = 开关
+  const EVOLUTION_TREE = {
     assault: [
-      { name: '火力倾泻', desc: '射速+30%，子弹伤害+20%', color: '#4af' },
-      { name: '爆裂弹头', desc: '子弹命中时造成范围爆炸伤害', color: '#f55' },
+      { name: '火力倾泻', desc: '射速+28%，伤害+15%', color: '#4af',
+        mul: { rate: 0.72, dmg: 1.15 },
+        next: [
+          { name: '弹幕洪流', desc: '每轮多1发，射速+15%', color: '#4af',
+            mul: { rate: 0.85 }, add: { extraShot: 1 },
+            next: [
+              { name: '万弹齐发', desc: '每轮再+2发，弹体变大', color: '#9df', add: { extraShot: 2, bulletR: 0.8 } },
+              { name: '过热枪膛', desc: '射速+30%，伤害-10%', color: '#f66', mul: { rate: 0.7, dmg: 0.9 } },
+            ] },
+          { name: '穿甲弹芯', desc: '子弹穿透，弹速+20%', color: '#9ff',
+            mul: { bulletSpeed: 1.2 }, flag: { pierce: true },
+            next: [
+              { name: '破甲专精', desc: '穿透伤害+35%', color: '#9ff', mul: { dmg: 1.35 } },
+              { name: '追猎脉冲', desc: '弹速+35%，弹体增大', color: '#8ff', mul: { bulletSpeed: 1.35, dmg: 1.1 }, add: { bulletR: 0.8 } },
+            ] },
+        ] },
+      { name: '爆裂弹头', desc: '子弹命中爆炸，造成范围伤害', color: '#f55',
+        add: { explodeR: 48, explodeMul: 0.45 },
+        next: [
+          { name: '高爆装药', desc: '爆炸范围与伤害提升', color: '#f55',
+            add: { explodeR: 26, explodeMul: 0.25 },
+            next: [
+              { name: '连锁爆破', desc: '爆炸范围大幅提升', color: '#fa4', add: { explodeR: 30, explodeMul: 0.2 } },
+              { name: '焚烧弹', desc: '爆炸伤害+40%', color: '#f88', mul: { dmg: 1.15 }, add: { explodeMul: 0.4 } },
+            ] },
+          { name: '冲击弹体', desc: '弹体与爆炸范围增大', color: '#fa4',
+            add: { explodeR: 36, bulletR: 1 },
+            next: [
+              { name: '崩解领域', desc: '爆炸范围与伤害再提升', color: '#fa4', add: { explodeR: 30, explodeMul: 0.3 } },
+              { name: '陨石弹', desc: '巨型弹体，爆炸更强', color: '#f88', add: { bulletR: 1.4, explodeR: 10, explodeMul: 0.35 } },
+            ] },
+        ] },
     ],
     sniper: [
-      { name: '高能裂变', desc: '绝杀激光额外发射2道激光', color: '#9f6' },
-      { name: '死亡凝视', desc: '锁定目标受到伤害叠加，激光全屏穿透', color: '#c8f' },
+      { name: '高能裂变', desc: '绝杀激光变为2道', color: '#9f6',
+        add: { laserCount: 1 },
+        next: [
+          { name: '三分裂变', desc: '激光增至3道，光束加宽', color: '#9f6',
+            add: { laserCount: 1 }, mul: { laserWidth: 1.15 },
+            next: [
+              { name: '棱镜风暴', desc: '激光增至4道', color: '#cf8', add: { laserCount: 1 } },
+              { name: '聚能光束', desc: '光束加宽，伤害+20%', color: '#9f6', mul: { laserWidth: 1.6, dmg: 1.2 } },
+            ] },
+          { name: '散射矩阵', desc: '激光增至3道，扇面更宽', color: '#8f6',
+            add: { laserCount: 1 }, mul: { spread: 1.4 },
+            next: [
+              { name: '全覆盖', desc: '激光增至4道', color: '#cf8', add: { laserCount: 1 } },
+              { name: '精密校准', desc: '伤害+30%，光束加宽', color: '#8f6', mul: { dmg: 1.3, laserWidth: 1.25 } },
+            ] },
+        ] },
+      { name: '死亡凝视', desc: '伤害+20%，命中减速', color: '#c8f',
+        mul: { dmg: 1.2 }, add: { laserSlow: 0.5 },
+        next: [
+          { name: '弱点洞穿', desc: '伤害+25%，光束加宽', color: '#c8f',
+            mul: { dmg: 1.25, laserWidth: 1.2 },
+            next: [
+              { name: '处决协议', desc: '25%概率2.5倍暴击', color: '#f8c', add: { critChance: 0.25, critMul: 2.5 } },
+              { name: '贯穿弹道', desc: '伤害+30%，弹速+20%', color: '#c8f', mul: { dmg: 1.3, bulletSpeed: 1.2 } },
+            ] },
+          { name: '寒霜凝视', desc: '减速加强，冰冻延长', color: '#6cf',
+            add: { laserSlow: 0.45 }, mul: { freeze: 1.3 },
+            next: [
+              { name: '绝对禁域', desc: '减速与冰冻大幅延长', color: '#6cf', add: { laserSlow: 0.6 }, mul: { freeze: 1.5 } },
+              { name: '猎杀标记', desc: '伤害+20%，射速+15%', color: '#8cf', mul: { dmg: 1.2, rate: 0.85 } },
+            ] },
+        ] },
     ],
     tank: [
-      { name: '荆棘之甲', desc: '护盾存在时反弹200%伤害给周围敌人', color: '#fa4' },
-      { name: '引力坍缩', desc: '引力嘲讽范围翻倍并造成持续伤害', color: '#c8f' },
+      { name: '荆棘之甲', desc: '护盾存在时反弹伤害', color: '#fa4',
+        add: { thorns: 12 },
+        next: [
+          { name: '尖刺壁垒', desc: '反伤与护盾提升', color: '#fa4',
+            add: { thorns: 14, shieldAdd: 20 },
+            next: [
+              { name: '钢铁荆棘', desc: '反伤与护盾大幅提升', color: '#fc6', add: { thorns: 20, shieldAdd: 30 } },
+              { name: '血怒之甲', desc: '反伤、伤害与移速提升', color: '#f86', add: { thorns: 16 }, mul: { dmg: 1.25, move: 1.1 } },
+            ] },
+          { name: '盾墙', desc: '护盾+40，冷却-15%', color: '#fc6',
+            add: { shieldAdd: 40 }, mul: { skillCd: 0.85 },
+            next: [
+              { name: '永固壁垒', desc: '护盾+50，冷却-20%', color: '#fc6', add: { shieldAdd: 50 }, mul: { skillCd: 0.8 } },
+              { name: '反震核心', desc: '反伤与护盾提升', color: '#fa4', add: { thorns: 18, shieldAdd: 25 } },
+            ] },
+        ] },
+      { name: '冲击扩张', desc: '震荡波范围扩大并造成伤害', color: '#c8f',
+        add: { pull: 80, pullDmg: 6 },
+        next: [
+          { name: '共鸣核心', desc: '震波范围大幅扩大', color: '#c8f',
+            add: { pull: 120 }, mul: { dmg: 1.15 },
+            next: [
+              { name: '超压爆心', desc: '震波范围极限扩大', color: '#a4f', add: { pull: 150 } },
+              { name: '撕裂冲击', desc: '伤害+35%', color: '#c8f', mul: { dmg: 1.35 } },
+            ] },
+          { name: '震波护盾', desc: '护盾与震波范围提升', color: '#a4f',
+            add: { shieldAdd: 25, pull: 90 },
+            next: [
+              { name: '余波共振', desc: '震波范围与冷却提升', color: '#a4f', add: { pull: 100 }, mul: { skillCd: 0.85 } },
+              { name: '崩解立场', desc: '冲击伤害提升并附带反伤', color: '#c8f', mul: { dmg: 1.2 }, add: { thorns: 10 } },
+            ] },
+        ] },
     ],
     mage: [
-      { name: '多重施法', desc: '被动触发概率提升至50%，且必定5发', color: '#c8f' },
-      { name: '绝对零度', desc: '冰霜新星冰冻时间翻倍，击杀冻结敌人产生冰爆', color: '#55ccff' },
+      { name: '多重施法', desc: '连射概率+30%，弹数+1', color: '#c8f',
+        add: { proc: 0.3, extraShot: 1 },
+        next: [
+          { name: '法术洪流', desc: '概率与弹数再提升', color: '#c8f',
+            add: { proc: 0.25, extraShot: 1 },
+            next: [
+              { name: '奥术暴雨', desc: '每轮弹数+2', color: '#a4f', add: { extraShot: 2 } },
+              { name: '稳定增幅', desc: '连射概率大幅提升', color: '#c8f', add: { proc: 0.35 }, mul: { dmg: 1.15 } },
+            ] },
+          { name: '精准分裂', desc: '弹数+1，散布收窄', color: '#9cf',
+            add: { extraShot: 1 }, mul: { spread: 0.6 },
+            next: [
+              { name: '聚能棱镜', desc: '散布更窄，伤害+20%', color: '#9cf', mul: { spread: 0.5, dmg: 1.2 } },
+              { name: '扇形爆裂', desc: '弹数+1，命中爆炸', color: '#f9c', add: { extraShot: 1, explodeR: 30, explodeMul: 0.3 } },
+            ] },
+        ] },
+      { name: '绝对零度', desc: '冰冻时间+80%', color: '#6cf',
+        mul: { freeze: 1.8 },
+        next: [
+          { name: '永冻之息', desc: '冰冻时间再+40%', color: '#6cf',
+            mul: { freeze: 1.4 },
+            next: [
+              { name: '极寒领域', desc: '冰冻时间再+50%', color: '#8ef', mul: { freeze: 1.5 } },
+              { name: '冰晶碎裂', desc: '冰冻延长，伤害+20%', color: '#6cf', mul: { freeze: 1.3, dmg: 1.2 } },
+            ] },
+          { name: '霜甲', desc: '冰冻延长，生命+30', color: '#8cf',
+            mul: { freeze: 1.25 }, add: { maxHp: 30 },
+            next: [
+              { name: '冰封之心', desc: '冰冻与生命提升', color: '#8ef', mul: { freeze: 1.4 }, add: { maxHp: 40 } },
+              { name: '寒霜反射', desc: '冰冻延长，附带反伤', color: '#6cf', mul: { freeze: 1.2 }, add: { thorns: 12 } },
+            ] },
+        ] },
     ],
     rogue: [
-      { name: '暗影议会', desc: '分身数量+2，分身子弹拥有穿透', color: '#fc6' },
-      { name: '千刃归一', desc: '连杀层数上限提升至10层，射速加成翻倍', color: '#f66' },
-    ]
+      { name: '暗影议会', desc: '分身数量+2', color: '#fc6',
+        add: { cloneAdd: 2 },
+        next: [
+          { name: '千影', desc: '分身数量再+2', color: '#fc6',
+            add: { cloneAdd: 2 },
+            next: [
+              { name: '影分身海', desc: '分身数量再+2', color: '#fd8', add: { cloneAdd: 2 } },
+              { name: '影刃穿透', desc: '分身穿透，数量+1', color: '#fc6', add: { cloneAdd: 1 }, flag: { pierce: true } },
+            ] },
+          { name: '影袭', desc: '分身+1，伤害+20%', color: '#fa4',
+            add: { cloneAdd: 1 }, mul: { dmg: 1.2 },
+            next: [
+              { name: '暗杀指令', desc: '伤害+35%', color: '#fa4', mul: { dmg: 1.35 } },
+              { name: '疾影连斩', desc: '射速+20%，伤害+10%', color: '#fc6', mul: { rate: 0.8, dmg: 1.1 } },
+            ] },
+        ] },
+      { name: '千刃归一', desc: '连杀层数上限+5', color: '#f66',
+        add: { comboMax: 5, comboEffect: 0.07 },
+        next: [
+          { name: '疾风之刃', desc: '连杀加成与射速提升', color: '#f66',
+            add: { comboEffect: 0.05 }, mul: { rate: 0.88 },
+            next: [
+              { name: '风暴之眼', desc: '连杀上限与加成提升', color: '#f88', add: { comboMax: 5, comboEffect: 0.04 } },
+              { name: '掠影', desc: '移速+20%，射速+15%', color: '#f66', mul: { move: 1.2, rate: 0.85 } },
+            ] },
+          { name: '刀刃乱舞', desc: '连杀上限+5，弹数+1', color: '#f88',
+            add: { comboMax: 5, extraShot: 1 },
+            next: [
+              { name: '血刃', desc: '弹数+1，击杀回血', color: '#f66', add: { extraShot: 1, lifesteal: 1.5 } },
+              { name: '疾风骤雨', desc: '射速+22%，弹数+1', color: '#f88', mul: { rate: 0.78 }, add: { extraShot: 1 } },
+            ] },
+        ] },
+    ],
   };
+
+  // ---- 进化状态 ----
+  function defaultEvo() {
+    return {
+      dmg: 1, rate: 1, bulletSpeed: 1, spread: 1, move: 1, skillCd: 1, freeze: 1, laserWidth: 1,
+      critMul: 2,
+      bulletR: 0, extraShot: 0, explodeR: 0, explodeMul: 0, maxHp: 0, lifesteal: 0,
+      critChance: 0, laserCount: 0, laserSlow: 0, cloneAdd: 0, comboMax: 0, comboEffect: 0,
+      shieldAdd: 0, thorns: 0, pull: 0, pullDmg: 0, proc: 0, pierce: false,
+    };
+  }
+
+  let EVO = defaultEvo();
+  let evoPick = { assault: [], sniper: [], tank: [], mage: [], rogue: [] };
+
+  function evoApplyMods(target, mods) {
+    if (!mods) return;
+    if (mods.mul) for (const k in mods.mul) target[k] = (target[k] === undefined ? 1 : target[k]) * mods.mul[k];
+    if (mods.add) for (const k in mods.add) target[k] = (target[k] || 0) + mods.add[k];
+    if (mods.flag) for (const k in mods.flag) target[k] = mods.flag[k];
+  }
+
+  // 已选路径上的节点
+  function evoPathNodes(classId) {
+    const out = [];
+    const picks = evoPick[classId] || [];
+    let opts = EVOLUTION_TREE[classId] || [];
+    for (let t = 0; t < picks.length; t++) {
+      const n = opts && opts[picks[t]];
+      if (!n) break;
+      out.push(n);
+      opts = n.next || [];
+    }
+    return out;
+  }
+
+  // 每阶可选的分支（只展开已选路径）
+  function evoRows(classId) {
+    const rows = [];
+    const picks = evoPick[classId] || [];
+    let opts = EVOLUTION_TREE[classId] || [];
+    for (let t = 0; t < EVO_TIERS; t++) {
+      rows.push(opts);
+      const idx = picks[t];
+      if (!opts || idx === undefined || !opts[idx]) break;
+      opts = opts[idx].next || [];
+    }
+    return rows;
+  }
+
+  function evoPathText(classId) {
+    const path = evoPathNodes(classId);
+    return path.map(n => n.name).join(' · ');
+  }
+
+  function recomputeEvo() {
+    const prevHp = EVO.maxHp;
+    EVO = defaultEvo();
+    if (currentClass) for (const n of evoPathNodes(currentClass.id)) evoApplyMods(EVO, n);
+    if (player) {
+      const delta = EVO.maxHp - prevHp;
+      if (delta !== 0) {
+        player.maxHp = Math.max(20, player.maxHp + delta);
+        if (delta > 0) player.hp += delta;
+        player.hp = Math.min(player.hp, player.maxHp);
+      }
+    }
+  }
 
   const SHOP_ITEMS = [
     { id: 'dmg',   name: '伤害强化', desc: '玩家伤害 +20%',       baseCost: 30, costGrow: 1.55, maxLv: 10 },
@@ -148,6 +370,7 @@
   let player = null;
   let bullets = [], enemyBullets = [], enemies = [], particles = [], lasers = [], explosions = [];
   let clones = [];
+  let waves = [];
   let autoLockTime = 0;
   const keys = {};
   const mouse = { x: 0, y: 0, down: false };
@@ -190,14 +413,14 @@
 
   const DEV_PANEL = {
     x: 12, y: 180, w: 210, h: 0, headerH: 30,
-    dragging: false, dragId: -1, grabDX: 0, grabDY: 0,
+    dragging: false, grabDX: 0, grabDY: 0,
   };
 
   let coins = 0;
   let shopLevels = {};
 
   let evoPoints = 0;
-  let evolved = { assault: 0, sniper: 0, tank: 0, mage: 0, rogue: 0 };
+  let coreToast = 0;
 
   const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   let isLandscape = false;
@@ -334,12 +557,15 @@
     coins = 30;
     shopLevels = {};
     evoPoints = 0;
-    evolved = { assault: 0, sniper: 0, tank: 0, mage: 0, rogue: 0 };
+    coreToast = 0;
+    EVO = defaultEvo();
+    evoPick = { assault: [], sniper: [], tank: [], mage: [], rogue: [] };
 
     player = { x: win.x + win.w / 2, y: win.y + win.h / 2, hp: currentClass.hp, maxHp: currentClass.hp };
+    recomputeEvo();
     aimAngle = -Math.PI / 2;
 
-    bullets = []; enemyBullets = []; enemies = []; particles = []; lasers = []; clones = []; explosions = [];
+    bullets = []; enemyBullets = []; enemies = []; particles = []; lasers = []; clones = []; explosions = []; waves = [];
     autoLockTime = 0;
     for (const k in keys) keys[k] = false;
 
@@ -379,6 +605,16 @@
       p.vx *= 0.94; p.vy *= 0.94;
       p.life -= dt;
       if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function updateWaves(dt) {
+    for (let i = waves.length - 1; i >= 0; i--) {
+      const w = waves[i];
+      w.life -= dt;
+      const k = 1 - clamp(w.life / w.maxLife, 0, 1);
+      w.r = w.maxR * (1 - Math.pow(1 - k, 2.4));
+      if (w.life <= 0) waves.splice(i, 1);
     }
   }
 
@@ -564,7 +800,7 @@
     sniperAiming = true;
     sniperAimStartX = mouse.x;
     sniperAimStartY = mouse.y;
-    skillCooldown = currentClass.skillCd * shopSkillCdMul();
+    skillCooldown = currentClass.skillCd * shopSkillCdMul() * EVO.skillCd;
     skillCdMax = skillCooldown;
   }
 
@@ -572,16 +808,16 @@
     const laserLen = Math.hypot(W, H) * 1.5;
     const endX = player.x + Math.cos(angle) * laserLen;
     const endY = player.y + Math.sin(angle) * laserLen;
-    const laserHalfW = 14;
+    const laserHalfW = 14 * EVO.laserWidth;
 
     lasers.push({
       x1: player.x, y1: player.y,
       x2: endX, y2: endY,
       life: 0.25, maxLife: 0.25,
-      width: 30,
+      width: 30 * EVO.laserWidth,
     });
 
-    const baseDmg = currentClass.damage * 10;
+    const baseDmg = currentClass.damage * 10 * EVO.dmg;
 
     for (let j = enemies.length - 1; j >= 0; j--) {
       const e = enemies[j];
@@ -592,14 +828,20 @@
         if (e === lockedTarget && sniperStreak > 1) {
           dmg *= (1 + (sniperStreak - 1) * 0.25);
         }
+        if (EVO.critChance > 0 && Math.random() < EVO.critChance) {
+          dmg *= EVO.critMul;
+          burst(e.x, e.y, 6, '#ffe066', 240);
+        }
         if (cheats.oneShot) dmg *= 1000;
         e.hp -= dmg;
+        if (EVO.laserSlow > 0) e.frozen = Math.max(e.frozen, EVO.laserSlow);
         if (e.hp <= 0) {
           const def = ENEMY_DEFS[e.type];
           score += def.score * e.lvl * (cheats.scoreMul ? 10 : 1);
           coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
           burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
           enemies.splice(j, 1);
+          if (EVO.lifesteal > 0) player.hp = Math.min(player.maxHp, player.hp + EVO.lifesteal);
         } else {
           burst(e.x, e.y, 5, '#ffe080', 220);
         }
@@ -610,8 +852,10 @@
       const d = pointToSegmentDist(boss.x, boss.y, player.x, player.y, endX, endY);
       if (d < boss.r + laserHalfW) {
         let dmg = baseDmg * cheats.playerDmgMul * shopDmgMul();
+        if (EVO.critChance > 0 && Math.random() < EVO.critChance) dmg *= EVO.critMul;
         if (cheats.oneShot) dmg *= 1000;
         boss.hp -= dmg;
+        if (EVO.laserSlow > 0) boss.frozen = Math.max(boss.frozen || 0, EVO.laserSlow);
         burst(boss.x, boss.y, 20, '#fff', 320);
         if (boss.hp <= 0) {
           const reward = (500 + boss.level * 200) * (cheats.scoreMul ? 10 : 1);
@@ -622,6 +866,7 @@
           boss = null;
           bossSpawnTimer = 45;
           evoPoints++;
+          coreToast = 2.2;
         }
       }
     }
@@ -650,12 +895,10 @@
       }
     }
 
-    if (evolved.sniper === 1) {
-      fireSingleLaser(aimAngle);
-      fireSingleLaser(aimAngle - 0.25);
-      fireSingleLaser(aimAngle + 0.25);
-    } else {
-      fireSingleLaser(aimAngle);
+    const laserN = 1 + EVO.laserCount;
+    const laserGap = 0.24 * EVO.spread;
+    for (let i = 0; i < laserN; i++) {
+      fireSingleLaser(aimAngle + (i - (laserN - 1) / 2) * laserGap);
     }
 
     shake = 0.6;
@@ -672,7 +915,7 @@
       return;
     }
 
-    skillCooldown = currentClass.skillCd * shopSkillCdMul();
+    skillCooldown = currentClass.skillCd * shopSkillCdMul() * EVO.skillCd;
     skillCdMax = skillCooldown;
 
     if (currentClass.id === 'assault') {
@@ -691,44 +934,68 @@
       burst(player.x, player.y, 15, currentClass.color, 200);
 
     } else if (currentClass.id === 'tank') {
-      playerShield = 40;
+      playerShield = 40 + EVO.shieldAdd;
       burst(player.x, player.y, 30, currentClass.color, 300);
 
-      const pullRange = evolved.tank === 2 ? 400 : 200;
-      for (const e of enemies) {
-        const dx = player.x - e.x;
-        const dy = player.y - e.y;
+      // 震荡波：以自身为圆心向外冲击，击退敌人并震碎弹幕
+      const waveR = 210 + EVO.pull;
+      const wavePush = 240 + EVO.pull * 0.7;
+      const waveDmg = EVO.pullDmg * shopDmgMul() * cheats.playerDmgMul;
+      waves.push({ x: player.x, y: player.y, r: 0, maxR: waveR, life: 0.5, maxLife: 0.5, color: '#8df' });
+      waves.push({ x: player.x, y: player.y, r: 0, maxR: waveR * 0.6, life: 0.34, maxLife: 0.34, color: '#cff' });
+      shake = Math.max(shake, 0.7);
+      burst(player.x, player.y, 26, '#8df', 420);
+
+      for (let j = enemies.length - 1; j >= 0; j--) {
+        const e = enemies[j];
+        const dx = e.x - player.x;
+        const dy = e.y - player.y;
         const d = Math.hypot(dx, dy) || 1;
-        if (d < pullRange) {
-          e.x += dx / d * (evolved.tank === 2 ? 300 : 200);
-          e.y += dy / d * (evolved.tank === 2 ? 300 : 200);
-          if (evolved.tank === 2) {
-            e.hp -= 5 * shopDmgMul() * cheats.playerDmgMul;
-            burst(e.x, e.y, 5, '#fa4', 200);
+        if (d >= waveR) continue;
+        const falloff = 1 - d / waveR * 0.45;
+        e.x += dx / d * wavePush * falloff;
+        e.y += dy / d * wavePush * falloff;
+        e.x = clamp(e.x, win.x + e.r, win.x + win.w - e.r);
+        e.y = clamp(e.y, win.y + e.r, win.y + win.h - e.r);
+        if (waveDmg > 0) {
+          e.hp -= waveDmg * falloff;
+          burst(e.x, e.y, 4, '#fa4', 200);
+          if (e.hp <= 0) {
+            const def = ENEMY_DEFS[e.type];
+            score += def.score * e.lvl * (cheats.scoreMul ? 10 : 1);
+            coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
+            burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
+            enemies.splice(j, 1);
+            if (EVO.lifesteal > 0) player.hp = Math.min(player.maxHp, player.hp + EVO.lifesteal);
           }
         }
       }
-      for (const b of enemyBullets) {
-        const dx = player.x - b.x;
-        const dy = player.y - b.y;
+      if (boss) {
+        const dx = boss.x - player.x, dy = boss.y - player.y;
         const d = Math.hypot(dx, dy) || 1;
-        if (d < pullRange) {
-          b.x += dx / d * 200;
-          b.y += dy / d * 200;
+        if (d < waveR) {
+          boss.x += dx / d * wavePush * 0.25;
+          boss.y += dy / d * wavePush * 0.25;
+          if (waveDmg > 0) boss.hp -= waveDmg * 2;
+        }
+      }
+      for (let j = enemyBullets.length - 1; j >= 0; j--) {
+        const b = enemyBullets[j];
+        if (dist2(player.x, player.y, b.x, b.y) < waveR * waveR) {
+          burst(b.x, b.y, 3, '#cff', 160);
+          enemyBullets.splice(j, 1);
         }
       }
 
     } else if (currentClass.id === 'mage') {
-      let freezeTime = 2.5;
-      if (evolved.mage === 2) freezeTime = 5.0;
+      const freezeTime = 2.5 * EVO.freeze;
       for (const e of enemies) e.frozen = Math.max(e.frozen, freezeTime);
       if (boss) boss.frozen = Math.max(boss.frozen || 0, freezeTime);
       burst(player.x, player.y, 40, '#6cf', 400);
       shake = 1;
 
     } else if (currentClass.id === 'rogue') {
-      let count = 2;
-      if (evolved.rogue === 1) count = 4;
+      const count = 2 + EVO.cloneAdd;
       for (let i = 0; i < count; i++) {
         const offA = (i / count) * Math.PI * 2 + Math.random() * 0.5;
         const offR = 36 + i * 6;
@@ -790,8 +1057,8 @@
         bullets.push({
           x: bx, y: by,
           vx: Math.cos(a) * 950, vy: Math.sin(a) * 950,
-          r: 2, damage: 0.7 * shopDmgMul(),
-          pierce: evolved.rogue === 1,
+          r: 2, damage: 0.7 * shopDmgMul() * EVO.dmg,
+          pierce: EVO.pierce,
         });
         burst(bx, by, 1, '#fff', 80);
       }
@@ -825,6 +1092,7 @@
         boss = null;
         bossSpawnTimer = 45;
         evoPoints++;
+        coreToast = 2.2;
       }
     }
   }
@@ -845,6 +1113,7 @@
     updateWindow(dt);
 
     if (skillCooldown > 0) skillCooldown -= dt;
+    if (coreToast > 0) coreToast -= dt;
     if (cheats.infSkill) skillCooldown = 0;
     if (invincibleTime > 0) invincibleTime -= dt;
     if (rogueComboTimer > 0) {
@@ -883,6 +1152,7 @@
     if (currentClass.id === 'rogue') {
       speedMul *= 1 + rogueCombo * 0.04;
     }
+    speedMul *= EVO.move;
 
     const ml = Math.hypot(mx, my);
     if (ml > 1) { mx /= ml; my /= ml; }
@@ -893,6 +1163,39 @@
     const pr = CFG.playerR;
     player.x = clamp(player.x, win.x + pr, win.x + win.w - pr);
     player.y = clamp(player.y, win.y + pr, win.y + win.h - pr);
+
+    // 荆棘反伤：护盾存在时灼烧贴身敌人
+    if (playerShield > 0 && EVO.thorns > 0) {
+      for (let j = enemies.length - 1; j >= 0; j--) {
+        const e = enemies[j];
+        if (dist2(player.x, player.y, e.x, e.y) > (70 + e.r) * (70 + e.r)) continue;
+        e.hp -= EVO.thorns * dt;
+        if (Math.random() < dt * 4) burst(e.x, e.y, 2, '#fc6', 120);
+        if (e.hp <= 0) {
+          const def = ENEMY_DEFS[e.type];
+          score += def.score * e.lvl * (cheats.scoreMul ? 10 : 1);
+          coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
+          burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
+          enemies.splice(j, 1);
+          if (EVO.lifesteal > 0) player.hp = Math.min(player.maxHp, player.hp + EVO.lifesteal);
+        }
+      }
+      if (boss && boss.entering <= 0 &&
+          dist2(player.x, player.y, boss.x, boss.y) < (70 + boss.r) * (70 + boss.r)) {
+        boss.hp -= EVO.thorns * dt;
+        if (boss.hp <= 0) {
+          const reward = (500 + boss.level * 200) * (cheats.scoreMul ? 10 : 1);
+          score += reward;
+          coins += Math.round((100 + boss.level * 60) * shopCoinMul());
+          burst(boss.x, boss.y, 70, boss.phase === 1 ? '#ff4488' : '#cc66ff', 520);
+          shake = 1;
+          boss = null;
+          bossSpawnTimer = 45;
+          evoPoints++;
+          coreToast = 2.2;
+        }
+      }
+    }
 
     if ((win.w * win.h) / (W * H) < CFG.squeezeAreaRatio) {
       takeDamage(CFG.squeezeDmg * dt);
@@ -979,24 +1282,22 @@
 
     fireTimer -= dt;
     if (shooting && fireTimer <= 0 && !sniperAiming) {
-      let cd = currentClass.fireCd * shopFireRateMul();
-      if (currentClass.id === 'assault') {
-        if (player.hp > player.maxHp * 0.5) cd *= 0.8;
-        if (evolved.assault === 1) cd *= 0.7;
-      }
+      let cd = currentClass.fireCd * shopFireRateMul() * EVO.rate;
+      if (currentClass.id === 'assault' && player.hp > player.maxHp * 0.5) cd *= 0.8;
       if (currentClass.id === 'rogue') {
-        let comboMax = evolved.rogue === 2 ? 10 : 5;
-        let comboEffect = evolved.rogue === 2 ? 0.15 : 0.08;
-        cd *= (1 - rogueCombo * comboEffect);
+        const comboEffect = 0.08 + EVO.comboEffect;
+        cd *= Math.max(0.15, 1 - rogueCombo * comboEffect);
       }
 
       fireTimer = cd;
 
-      let count = currentClass.multi || 1;
-      let spread = currentClass.spread !== undefined ? currentClass.spread : 0.16;
+      const bulletSpeed = currentClass.bulletSpeed * EVO.bulletSpeed;
+      const bulletR = currentClass.bulletR + EVO.bulletR;
+      let count = (currentClass.multi || 1) + EVO.extraShot;
+      const spread = (currentClass.spread !== undefined ? currentClass.spread : 0.16) * EVO.spread;
 
-      let mageChance = evolved.mage === 1 ? 0.5 : 0.2;
-      let mageCount = evolved.mage === 1 ? 5 : 3;
+      const mageChance = 0.2 + EVO.proc;
+      const mageCount = 3 + EVO.extraShot;
 
       if (currentClass.id === 'mage' && Math.random() < mageChance) {
         count = 0;
@@ -1005,7 +1306,8 @@
           const a = aimAngle + offset;
           const sx = player.x + Math.cos(a) * (pr + 2);
           const sy = player.y + Math.sin(a) * (pr + 2);
-          bullets.push({ x: sx, y: sy, vx: Math.cos(a) * currentClass.bulletSpeed, vy: Math.sin(a) * currentClass.bulletSpeed, r: currentClass.bulletR, damage: currentClass.damage });
+          bullets.push({ x: sx, y: sy, vx: Math.cos(a) * bulletSpeed, vy: Math.sin(a) * bulletSpeed,
+            r: bulletR, damage: currentClass.damage * EVO.dmg, pierce: EVO.pierce });
         }
         count = mageCount;
       }
@@ -1016,13 +1318,10 @@
         const sx = player.x + Math.cos(a) * (pr + 2);
         const sy = player.y + Math.sin(a) * (pr + 2);
 
-        let bDmg = currentClass.damage;
-        if (currentClass.id === 'assault' && evolved.assault === 1) bDmg *= 1.2;
-
         bullets.push({ x: sx, y: sy,
-          vx: Math.cos(a) * currentClass.bulletSpeed,
-          vy: Math.sin(a) * currentClass.bulletSpeed,
-          r: currentClass.bulletR, damage: bDmg, pierce: false });
+          vx: Math.cos(a) * bulletSpeed,
+          vy: Math.sin(a) * bulletSpeed,
+          r: bulletR, damage: currentClass.damage * EVO.dmg, pierce: EVO.pierce });
       }
       burst(player.x + Math.cos(aimAngle) * (pr + 4),
             player.y + Math.sin(aimAngle) * (pr + 4), 2, '#8ff', 70);
@@ -1051,18 +1350,22 @@
               else { sniperTarget = e; sniperStreak = 1; }
               dmg *= (1 + (sniperStreak - 1) * 0.25);
             }
+            let isCrit = false;
+            if (EVO.critChance > 0 && Math.random() < EVO.critChance) { dmg *= EVO.critMul; isCrit = true; }
             if (cheats.oneShot) dmg *= 1000;
 
             e.hp -= dmg;
+            if (isCrit) burst(px, py, 8, '#ffe066', 260);
             if (e.hp <= 0) {
               const def = ENEMY_DEFS[e.type];
               score += def.score * e.lvl * (cheats.scoreMul ? 10 : 1);
               coins += Math.ceil(def.score * e.lvl * 0.5 * shopCoinMul());
               burst(e.x, e.y, 8 + e.lvl * 4, def.color, 260 + e.lvl * 30);
               enemies.splice(j, 1);
+              if (EVO.lifesteal > 0) player.hp = Math.min(player.maxHp, player.hp + EVO.lifesteal);
 
               if (currentClass.id === 'rogue') {
-                let comboMax = evolved.rogue === 2 ? 10 : 5;
+                const comboMax = 5 + EVO.comboMax;
                 rogueCombo = Math.min(comboMax, rogueCombo + 1);
                 rogueComboTimer = 5;
               }
@@ -1070,8 +1373,8 @@
               burst(px, py, 3, '#ffe080', 170);
             }
 
-            if (currentClass.id === 'assault' && evolved.assault === 2) {
-              triggerExplosion(px, py, 50, dmg * 0.5, '#f55');
+            if (EVO.explodeR > 0) {
+              triggerExplosion(px, py, EVO.explodeR, dmg * EVO.explodeMul, '#f55');
             }
 
             hitEnemy = true;
@@ -1081,12 +1384,13 @@
         if (boss && boss.entering <= 0) {
           if (dist2(px, py, boss.x, boss.y) < (boss.r + b.r) * (boss.r + b.r)) {
             let dmg = b.damage * cheats.playerDmgMul * shopDmgMul();
+            if (EVO.critChance > 0 && Math.random() < EVO.critChance) dmg *= EVO.critMul;
             if (cheats.oneShot) dmg *= 1000;
             boss.hp -= dmg;
             burst(px, py, 3, '#fff', 220);
 
-            if (currentClass.id === 'assault' && evolved.assault === 2) {
-              triggerExplosion(px, py, 50, dmg * 0.5, '#f55');
+            if (EVO.explodeR > 0) {
+              triggerExplosion(px, py, EVO.explodeR, dmg * EVO.explodeMul, '#f55');
             }
 
             if (boss.hp <= 0) {
@@ -1098,6 +1402,7 @@
               boss = null;
               bossSpawnTimer = 45;
               evoPoints++;
+              coreToast = 2.2;
             }
             hitEnemy = true;
             if (!b.pierce) break outer;
@@ -1228,6 +1533,7 @@
       }
     }
 
+    updateWaves(dt);
     updateParticles(dt);
     edgeFlash = Math.max(0, edgeFlash - dt * 5);
     shake = Math.max(0, shake - dt * 4);
@@ -1356,6 +1662,21 @@
         for (const c of clones) drawClone(c);
         drawPlayer();
       }
+
+      for (const w of waves) {
+        const a = clamp(w.life / w.maxLife, 0, 1);
+        ctx.globalAlpha = a * 0.9;
+        ctx.strokeStyle = w.color;
+        ctx.lineWidth = 1 + 9 * a;
+        ctx.shadowColor = w.color;
+        ctx.shadowBlur = 20 * a;
+        ctx.beginPath(); ctx.arc(w.x, w.y, Math.max(1, w.r), 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = a * 0.28;
+        ctx.lineWidth = 1 + 22 * a;
+        ctx.beginPath(); ctx.arc(w.x, w.y, Math.max(1, w.r * 0.92), 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
 
       for (const p of particles) {
         const a = clamp(p.life / p.maxLife, 0, 1);
@@ -1640,23 +1961,31 @@
     ctx.fillText(`HP ${Math.ceil(Math.max(0, player.hp))}/${Math.ceil(player.maxHp)}`, pad + 8, pad + barH / 2);
 
     if (currentClass) {
+      const picksNow = (evoPick[currentClass.id] || []).length;
       ctx.font = 'bold 11px monospace';
       ctx.fillStyle = currentClass.color;
-      ctx.fillText(currentClass.name + (evolved[currentClass.id] > 0 ? ' [进化]' : ''), pad, pad + barH + 16);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(currentClass.name + (picksNow ? ` [进化 ${picksNow}/${EVO_TIERS}]` : ''), pad, pad + barH + 16);
       ctx.font = '10px monospace';
       ctx.fillStyle = 'rgba(180, 220, 255, 0.7)';
       ctx.fillText(currentClass.passiveDesc, pad, pad + barH + 32);
+      let infoY = pad + barH + 32;
+      if (picksNow) {
+        ctx.fillStyle = '#f6a';
+        ctx.fillText('路线 ' + evoPathText(currentClass.id), pad, pad + barH + 46);
+        infoY = pad + barH + 46;
+      }
       if (currentClass.id === 'rogue' && rogueCombo > 0) {
         ctx.fillStyle = '#fc6';
-        ctx.fillText(`连杀层数: ${rogueCombo}`, pad, pad + barH + 48);
+        ctx.fillText(`连杀层数: ${rogueCombo}`, pad, infoY + 16);
       }
       if (currentClass.id === 'sniper' && sniperStreak > 1) {
         ctx.fillStyle = '#9f6';
-        ctx.fillText(`弱点层数: ${sniperStreak}`, pad, pad + barH + 48);
+        ctx.fillText(`弱点层数: ${sniperStreak}`, pad, infoY + 16);
       }
       if (currentClass.id === 'rogue' && clones.length > 0) {
         ctx.fillStyle = '#fc6';
-        ctx.fillText(`分身 x${clones.length}  ${autoLockTime.toFixed(1)}s`, pad, pad + barH + 64);
+        ctx.fillText(`分身 x${clones.length}  ${autoLockTime.toFixed(1)}s`, pad, infoY + 32);
       }
     }
 
@@ -1676,6 +2005,17 @@
     ctx.font = 'bold 11px monospace';
     ctx.fillStyle = '#f88';
     ctx.fillText(`怪物强度 HP ×${hpS.toFixed(3)}  速度 ×${spdS.toFixed(3)}`, W - pad, pad + 72);
+
+    if (coreToast > 0) {
+      const a = Math.min(1, coreToast / 0.7);
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 16px monospace';
+      ctx.fillStyle = `rgba(255, 130, 205, ${a})`;
+      ctx.shadowColor = '#f6a';
+      ctx.shadowBlur = 16;
+      ctx.fillText('＋1 进化核心', W / 2, H * 0.2);
+      ctx.shadowBlur = 0;
+    }
 
     if (boss && boss.entering <= 0) {
       const bw = Math.min(400, W * 0.55);
@@ -1702,6 +2042,9 @@
     const btnSize = 36;
     const btnX = W - 20 - btnSize;
     const btnY = 100;
+    const eBtnSize = 44;
+    const eBtnX = W - 24 - eBtnSize;
+    const eBtnY = H - 270;
 
     uiButtons.push({ x: btnX, y: btnY, w: btnSize, h: btnSize, action: 'pause' });
     ctx.fillStyle = 'rgba(15, 25, 45, 0.8)';
@@ -1724,9 +2067,30 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('🛒', btnX + btnSize/2, btnY + 44 + btnSize/2);
 
-    const eBtnSize = 44;
-    const eBtnX = W - 24 - eBtnSize;
-    const eBtnY = H - 270;
+    // 手机端开发者面板入口
+    if (isTouch || devMode) {
+      const dY = btnY + 88;
+      const overlapsEvolution = dY < eBtnY + eBtnSize &&
+        dY + btnSize > eBtnY &&
+        btnX < eBtnX + eBtnSize &&
+        btnX + btnSize > eBtnX;
+      const dX = overlapsEvolution
+        ? Math.max(12, eBtnX - btnSize - 12)
+        : btnX;
+      uiButtons.push({ x: dX, y: dY, w: btnSize, h: btnSize, action: 'toggleDev' });
+      ctx.fillStyle = devMode ? 'rgba(20, 60, 45, 0.85)' : 'rgba(15, 25, 45, 0.8)';
+      roundRect(dX, dY, btnSize, btnSize, 8); ctx.fill();
+      ctx.strokeStyle = devMode ? '#4f8' : '#557';
+      ctx.lineWidth = 2;
+      if (devMode) { ctx.shadowColor = '#4f8'; ctx.shadowBlur = 12; }
+      roundRect(dX, dY, btnSize, btnSize, 8); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = devMode ? '#4f8' : '#889';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('DEV', dX + btnSize/2, dY + btnSize/2);
+    }
+
     uiButtons.push({ x: eBtnX, y: eBtnY, w: eBtnSize, h: eBtnSize, action: 'openEvo' });
 
     ctx.fillStyle = 'rgba(15, 25, 45, 0.9)';
@@ -1744,7 +2108,7 @@
     ctx.font = 'bold 10px monospace';
     ctx.fillText('进化', eBtnX + eBtnSize/2, eBtnY + eBtnSize/2 + 12);
 
-    if (evoPoints > 0 && !evolved[currentClass.id]) {
+    if (evoPoints > 0 && (evoPick[currentClass.id] || []).length < EVO_TIERS) {
       ctx.fillStyle = '#f6a';
       ctx.font = 'bold 12px monospace';
       ctx.fillText('按 E 进化', eBtnX - 40, eBtnY + eBtnSize/2);
@@ -1822,109 +2186,215 @@
   }
 
   function drawEvoScreen() {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.98)';
     ctx.fillRect(0, 0, W, H);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const titleY = Math.max(50, H * 0.1);
-    ctx.font = 'bold 32px monospace';
+    const cx = W / 2;
+    const compact = H < 640;
+    const titleY = compact ? 30 : Math.max(46, H * 0.075);
+
+    const TITLE_TXT = '职业进化 · 三级分枝';
+    let titleFs = compact ? 22 : 30;
+    ctx.font = `bold ${titleFs}px monospace`;
+    while (titleFs > 11 && ctx.measureText(TITLE_TXT).width > W - 32) {
+      titleFs -= 1;
+      ctx.font = `bold ${titleFs}px monospace`;
+    }
     ctx.fillStyle = '#f6a';
     ctx.shadowColor = '#f6a';
-    ctx.shadowBlur = 25;
-    ctx.fillText('职业进化', W / 2, titleY);
+    ctx.shadowBlur = 22;
+    ctx.fillText(TITLE_TXT, cx, titleY);
     ctx.shadowBlur = 0;
 
-    if (evoPoints === 0 && evolved[currentClass.id] === 0) {
-      ctx.font = '16px monospace';
-      ctx.fillStyle = '#fff';
-      ctx.fillText('需要 1 个【进化核心】才能选择进化路线', W / 2, H / 2 - 20);
-      ctx.font = '14px monospace';
-      ctx.fillStyle = 'rgba(200, 220, 255, 0.7)';
-      ctx.fillText('击败 Boss 即可获得进化核心', W / 2, H / 2 + 20);
+    const picks = evoPick[currentClass.id] || [];
+    const rows = evoRows(currentClass.id);
+    const curTier = Math.min(picks.length, EVO_TIERS);
+    const done = curTier >= EVO_TIERS;
+    const options = done ? [] : (rows[curTier] || []);
 
-      uiButtons.push({ x: W/2 - 100, y: H * 0.75, w: 200, h: 56, action: 'closeEvo' });
-      drawButton(W/2 - 100, H * 0.75, 200, 56, '返回战斗', '#9ff');
-      return;
+    ctx.font = '12px monospace';
+    ctx.fillStyle = currentClass.color;
+    ctx.fillText(`${currentClass.name} · 已选 ${picks.length}/${EVO_TIERS} 阶`, cx, titleY + 20);
+    ctx.font = 'bold 12px monospace';
+    ctx.fillStyle = evoPoints > 0 ? '#f6a' : 'rgba(190, 210, 240, 0.5)';
+    ctx.fillText(`进化核心 ×${evoPoints}`, cx, titleY + 38);
+
+    // ---- 分支树缩略图 ----
+    const chipH = compact ? 24 : 30;
+    const rowGap = compact ? 12 : 18;
+    const treeTop = titleY + (compact ? 54 : 64);
+    const chipW = Math.min(compact ? 132 : 158, (W - 100) / 2 - 6);
+    const rowY = t => treeTop + t * (chipH + rowGap);
+
+    const tierInfo = [];
+    for (let t = 0; t < EVO_TIERS; t++) {
+      const nodes = rows[t] || [];
+      if (!nodes.length) break;
+      const gap = 14;
+      const totalW = chipW * nodes.length + gap * (nodes.length - 1);
+      const sx = cx - totalW / 2;
+      tierInfo.push({
+        nodes,
+        pick: picks[t],
+        rects: nodes.map((nd, i) => ({ x: sx + i * (chipW + gap), y: rowY(t), w: chipW, h: chipH })),
+      });
     }
 
-    ctx.font = '14px monospace';
-    ctx.fillStyle = 'rgba(200, 220, 255, 0.7)';
-    ctx.fillText(`为【${currentClass.name}】选择一条进化路线`, W / 2, titleY + 36);
-
-    const options = EVOLUTIONS[currentClass.id];
-    const cardW = Math.min(260, W * 0.4);
-    const cardH = 220;
-    const gap = 20;
-    const totalW = cardW * 2 + gap;
-    const startX = W / 2 - totalW / 2;
-    const startY = H / 2 - cardH / 2 + 20;
-
-    if (evolved[currentClass.id] > 0) {
-      const selected = options[evolved[currentClass.id] - 1];
-      ctx.font = 'bold 20px monospace';
-      ctx.fillStyle = selected.color;
-      ctx.fillText(`已选择进化路线：${selected.name}`, W / 2, H / 2);
-      ctx.font = '16px monospace';
-      ctx.fillStyle = '#fff';
-      ctx.fillText(selected.desc, W / 2, H / 2 + 40);
-
-      uiButtons.push({ x: W/2 - 100, y: H * 0.75, w: 200, h: 56, action: 'closeEvo' });
-      drawButton(W/2 - 100, H * 0.75, 200, 56, '返回战斗', '#9ff');
-      return;
-    }
-
-    for (let i = 0; i < 2; i++) {
-      const opt = options[i];
-      const bx = startX + i * (cardW + gap);
-      const by = startY;
-
-      ctx.fillStyle = 'rgba(15, 25, 45, 0.95)';
-      roundRect(bx, by, cardW, cardH, 16); ctx.fill();
-      ctx.strokeStyle = opt.color;
-      ctx.lineWidth = 2;
-      ctx.shadowColor = opt.color;
-      ctx.shadowBlur = 15;
-      roundRect(bx, by, cardW, cardH, 16); ctx.stroke();
-      ctx.shadowBlur = 0;
-
-      ctx.fillStyle = opt.color;
-      ctx.beginPath();
-      ctx.arc(bx + cardW/2, by + 60, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.beginPath();
-      ctx.arc(bx + cardW/2 - 6, by + 54, 8, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.font = 'bold 20px monospace';
-      ctx.fillStyle = '#fff';
-      ctx.fillText(opt.name, bx + cardW/2, by + 110);
-
-      ctx.font = '14px monospace';
-      ctx.fillStyle = 'rgba(180, 220, 255, 0.8)';
-
-      const words = opt.desc.split('');
-      let line = '';
-      let lineY = by + 145;
-      for (let n = 0; n < words.length; n++) {
-        const testLine = line + words[n];
-        const metrics = ctx.measureText(testLine);
-        if (metrics.width > cardW - 40 && n > 0) {
-          ctx.fillText(line, bx + cardW/2, lineY);
-          line = words[n];
-          lineY += 22;
-        } else {
-          line = testLine;
-        }
+    // 连线
+    for (let t = 1; t < tierInfo.length; t++) {
+      const prev = tierInfo[t - 1];
+      if (prev.pick === undefined || !prev.rects[prev.pick]) continue;
+      const from = prev.rects[prev.pick];
+      const fx = from.x + from.w / 2, fy = from.y + from.h;
+      const midY = fy + (rowY(t) - fy) / 2;
+      for (let i = 0; i < tierInfo[t].rects.length; i++) {
+        const r = tierInfo[t].rects[i];
+        const tx = r.x + r.w / 2;
+        const active = tierInfo[t].pick === i;
+        ctx.strokeStyle = active ? hexA(tierInfo[t].nodes[i].color, 0.85) : 'rgba(110, 140, 190, 0.28)';
+        ctx.lineWidth = active ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx, midY);
+        ctx.lineTo(tx, midY);
+        ctx.lineTo(tx, r.y);
+        ctx.stroke();
       }
-      ctx.fillText(line, bx + cardW/2, lineY);
-
-      uiButtons.push({ x: bx, y: by, w: cardW, h: cardH, action: 'selectEvo', index: i + 1 });
     }
 
-    uiButtons.push({ x: 16, y: 16, w: 90, h: 38, action: 'closeEvo' });
-    drawButton(16, 16, 90, 38, '← 返回', '#9ff');
+    // 节点
+    for (let t = 0; t < tierInfo.length; t++) {
+      const info = tierInfo[t];
+      for (let i = 0; i < info.nodes.length; i++) {
+        const nd = info.nodes[i];
+        const r = info.rects[i];
+        const selected = info.pick === i;
+        const isNext = t === curTier;
+        ctx.fillStyle = selected ? hexA(nd.color, 0.2) : 'rgba(13, 21, 38, 0.95)';
+        roundRect(r.x, r.y, r.w, r.h, 8); ctx.fill();
+        ctx.strokeStyle = selected ? nd.color : (isNext ? hexA(nd.color, 0.6) : 'rgba(110, 140, 190, 0.3)');
+        ctx.lineWidth = selected ? 2.5 : 1.5;
+        if (selected) { ctx.shadowColor = nd.color; ctx.shadowBlur = 12; }
+        roundRect(r.x, r.y, r.w, r.h, 8); ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.font = `bold ${compact ? 10 : 11}px monospace`;
+        ctx.fillStyle = selected ? '#fff' : (isNext ? 'rgba(215, 232, 255, 0.85)' : 'rgba(150, 170, 200, 0.5)');
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        let label = nd.name;
+        while (label.length > 2 && ctx.measureText(label).width > r.w - 14) label = label.slice(0, -1);
+        ctx.fillText(selected ? label + ' ✓' : label, r.x + r.w / 2, r.y + r.h / 2 + 1);
+      }
+      const firstRect = info.rects[0];
+      ctx.fillStyle = 'rgba(150, 180, 220, 0.45)';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(['一阶', '二阶', '三阶'][t], firstRect.x - 8, firstRect.y + firstRect.h / 2);
+      ctx.textAlign = 'center';
+    }
+
+    if (tierInfo.length < EVO_TIERS) {
+      ctx.font = `${compact ? 10 : 11}px monospace`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(150, 180, 220, 0.4)';
+      ctx.fillText('每阶消耗 1 个进化核心 · 满三阶共 8 条终极分支', cx, rowY(EVO_TIERS - 1) + chipH / 2);
+    }
+
+    // ---- 选项卡片 ----
+    const backH = compact ? 40 : 48;
+    const backY = H - backH - (compact ? 10 : 18);
+    const cardTop0 = rowY(EVO_TIERS - 1) + chipH + (compact ? 14 : 26);
+    const availH = backY - (compact ? 12 : 20) - cardTop0;
+    const cardH = Math.min(compact ? 200 : 255, Math.max(96, availH));
+    const cardTop = cardTop0 + Math.max(0, (availH - cardH) / 2);
+    const gapC = compact ? 14 : 20;
+    const cardW = Math.min(compact ? 168 : 238, (W - 40 - gapC) / 2);
+    const totalCW = cardW * 2 + gapC;
+    const cardX = cx - totalCW / 2;
+
+    const canPick = !done && evoPoints > 0;
+
+    if (!canPick) {
+      let title2, desc2, col2;
+      if (done) {
+        const last = evoPathNodes(currentClass.id)[EVO_TIERS - 1];
+        title2 = '三级分枝已完成';
+        desc2 = `${last.name}：${last.desc}`;
+        col2 = last.color;
+      } else {
+        title2 = '需要 1 个进化核心';
+        desc2 = '击败 Boss 必掉进化核心';
+        col2 = 'rgba(200, 220, 255, 0.78)';
+      }
+      const midY = cardTop + Math.max(30, Math.min(70, cardH * 0.25));
+      ctx.font = compact ? 'bold 16px monospace' : 'bold 20px monospace';
+      ctx.fillStyle = col2;
+      ctx.fillText(title2, cx, midY);
+      ctx.font = compact ? '12px monospace' : '13px monospace';
+      ctx.fillStyle = 'rgba(210, 228, 255, 0.8)';
+      ctx.fillText(desc2, cx, midY + 28);
+    } else {
+      for (let i = 0; i < 2 && i < options.length; i++) {
+        const opt = options[i];
+        const bx = cardX + i * (cardW + gapC);
+        const by = cardTop;
+
+        ctx.fillStyle = 'rgba(15, 25, 45, 0.95)';
+        roundRect(bx, by, cardW, cardH, 14); ctx.fill();
+        ctx.strokeStyle = opt.color;
+        ctx.lineWidth = 2;
+        ctx.shadowColor = opt.color;
+        ctx.shadowBlur = 14;
+        roundRect(bx, by, cardW, cardH, 14); ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        const icY = by + Math.min(42, cardH * 0.24);
+        const icR = Math.min(18, cardH * 0.11);
+        ctx.fillStyle = hexA(opt.color, 0.9);
+        ctx.beginPath();
+        ctx.arc(bx + cardW / 2, icY, icR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.beginPath();
+        ctx.arc(bx + cardW / 2 - 5, icY - 4, icR * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = `bold ${compact ? 16 : 18}px monospace`;
+        ctx.fillStyle = '#fff';
+        ctx.fillText(opt.name, bx + cardW / 2, by + Math.min(84, cardH * 0.44));
+
+        ctx.font = `${compact ? 11 : 12}px monospace`;
+        ctx.fillStyle = 'rgba(185, 220, 250, 0.85)';
+        const chars = opt.desc.split('');
+        let line = '';
+        let lineY = by + Math.min(110, cardH * 0.6);
+        const lineH = compact ? 15 : 19;
+        for (let n = 0; n < chars.length; n++) {
+          const test = line + chars[n];
+          if (ctx.measureText(test).width > cardW - 26 && n > 0) {
+            ctx.fillText(line, bx + cardW / 2, lineY);
+            line = chars[n];
+            lineY += lineH;
+          } else {
+            line = test;
+          }
+        }
+        ctx.fillText(line, bx + cardW / 2, lineY);
+
+        if (opt.next && opt.next.length) {
+          ctx.font = `${compact ? 9 : 10}px monospace`;
+          ctx.fillStyle = 'rgba(150, 185, 230, 0.6)';
+          const names = opt.next.map(n => n.name).join(' / ');
+          ctx.fillText('下一阶：' + names, bx + cardW / 2, by + cardH - 14);
+        }
+
+        uiButtons.push({ x: bx, y: by, w: cardW, h: cardH, action: 'selectEvo', index: i });
+      }
+    }
+
+    uiButtons.push({ x: cx - 80, y: backY, w: 160, h: backH, action: 'closeEvo' });
+    drawButton(cx - 80, backY, 160, backH, '返回战斗', '#9ff');
   }
 
   function buyShopItem(index) {
@@ -1947,12 +2417,20 @@
     shake = 0.3;
   }
 
-  function handleEvoSelect(index) {
-    evolved[currentClass.id] = index;
+  function chooseEvoNode(index) {
+    if (!currentClass) return;
+    const picks = evoPick[currentClass.id];
+    if (!picks || picks.length >= EVO_TIERS || evoPoints <= 0) return;
+    const rows = evoRows(currentClass.id);
+    const opts = rows[picks.length] || [];
+    const node = opts[index];
+    if (!node) return;
+
+    picks.push(index);
     evoPoints--;
-    uiMode = 'playing';
+    recomputeEvo();
     shake = 1;
-    burst(player.x, player.y, 50, '#f6a', 400);
+    if (player) burst(player.x, player.y, 50, node.color, 400);
   }
 
   function drawShopScreen() {
@@ -2082,7 +2560,7 @@
       { key: 'enemyHpMul',   label: '怪物血量', min: 0.1, max: 5,  step: 0.1 },
       { key: 'bossHpMul',    label: 'Boss血量', min: 0.1, max: 5,  step: 0.1 },
     ];
-    const ph = headerH + toggles.length * rowH + sliders.length * rowH + gap + btnH * 2 + 12;
+    const ph = headerH + toggles.length * rowH + sliders.length * rowH + gap + btnH * 3 + 24;
 
     DEV_PANEL.w = pw;
     DEV_PANEL.headerH = headerH;
@@ -2173,7 +2651,10 @@
     drawButton(px + 8 + halfW + 8, iy, halfW, btnH, '清场', '#fa4');
 
     uiButtons.push({ x: px + 8, y: iy + btnH + 5, w: pw - 16, h: btnH, action: 'devEvo' });
-    drawButton(px + 8, iy + btnH + 5, pw - 16, btnH, '获取进化核心 +1', '#f6a');
+    drawButton(px + 8, iy + btnH + 5, pw - 16, btnH, '进化核心 +1', '#f6a');
+
+    uiButtons.push({ x: px + 8, y: iy + (btnH + 5) * 2, w: pw - 16, h: btnH, action: 'devEvoReset' });
+    drawButton(px + 8, iy + (btnH + 5) * 2, pw - 16, btnH, '重置进化路线', '#9ff');
 
     ctx.restore();
   }
@@ -2313,16 +2794,18 @@
 
     const dlBtnY = btnY + btnH + 16;
     const dlBtnH = Math.min(50, H * 0.07);
-    uiButtons.push({ x: btnX, y: dlBtnY, w: btnW, h: dlBtnH, action: 'download' });
-    drawButton(btnX, dlBtnY, btnW, dlBtnH, '📥 下载本游戏 (.html)', '#9f6');
+    if (!window.__WB_APP__) {
+      uiButtons.push({ x: btnX, y: dlBtnY, w: btnW, h: dlBtnH, action: 'download' });
+      drawButton(btnX, dlBtnY, btnW, dlBtnH, '📥 下载本游戏 (.html)', '#9f6');
+    }
 
     ctx.font = `${Math.min(13, W * 0.015)}px monospace`;
     ctx.fillStyle = 'rgba(150, 180, 220, 0.5)';
-    ctx.fillText('击杀敌人获得金币 · 商城强化 · 职业专属进化', W / 2, dlBtnY + dlBtnH + 36);
+    ctx.fillText('击杀敌人获得金币 · 商城强化 · 三级分枝进化', W / 2, dlBtnY + dlBtnH + 36);
 
     ctx.font = '11px monospace';
     ctx.fillStyle = 'rgba(100, 130, 180, 0.5)';
-    ctx.fillText('v3.1 · 手机全屏 · 面板自适应 · F9 开发者 · E 进化 · B 商城 · P 暂停', W / 2, H - 20);
+    ctx.fillText('v3.2 · 手机全屏 · 面板自适应 · F9/DEV 开发者 · E 进化 · B 商城 · P 暂停', W / 2, H - 20);
   }
 
   function layoutClassCards() {
@@ -2541,9 +3024,15 @@
     ctx.fillStyle = 'rgba(200, 220, 255, 0.7)';
     ctx.fillText(`SURVIVED  ${elapsed.toFixed(1)}s  ·  BOSS ×${bossCount}`, W / 2, H / 2 + 15);
     if (currentClass) {
+      const picksNow = (evoPick[currentClass.id] || []).length;
       ctx.font = `bold ${Math.min(15, W * 0.018)}px monospace`;
       ctx.fillStyle = currentClass.color;
-      ctx.fillText(currentClass.name + (evolved[currentClass.id] > 0 ? ' [进化]' : '') + ' · ' + currentDiff.name, W / 2, H / 2 + 45);
+      ctx.fillText(currentClass.name + (picksNow ? ` [进化 ${picksNow}/${EVO_TIERS}]` : '') + ' · ' + currentDiff.name, W / 2, H / 2 + 45);
+      if (picksNow) {
+        ctx.font = `${Math.min(12, W * 0.015)}px monospace`;
+        ctx.fillStyle = '#f6a';
+        ctx.fillText(evoPathText(currentClass.id), W / 2, H / 2 + 66);
+      }
     }
     if (deadTime > 0.8) {
       const btnW = Math.min(170, W * 0.32);
@@ -2603,7 +3092,6 @@
   function handleUIAction(btn) {
     uiButtons = [];
     DEV_PANEL.dragging = false;
-    DEV_PANEL.dragId = -1;
     classDrag.active = false;
 
     if (btn.action === 'start') { tryEnterFullscreen(); resetClassScroll(); uiMode = 'classSelect'; }
@@ -2644,7 +3132,7 @@
       sniperAiming = false;
     }
     else if (btn.action === 'closeEvo') { uiMode = 'playing'; }
-    else if (btn.action === 'selectEvo') { handleEvoSelect(btn.index); }
+    else if (btn.action === 'selectEvo') { chooseEvoNode(btn.index); }
     else if (btn.action === 'devToggle') { cheats[btn.key] = !cheats[btn.key]; }
     else if (btn.action === 'devAdj') {
       let v = cheats[btn.key] + btn.delta;
@@ -2654,6 +3142,10 @@
     else if (btn.action === 'devBoss') { if (!boss && uiMode === 'playing') spawnBoss(); }
     else if (btn.action === 'devClear') { enemies.length = 0; enemyBullets.length = 0; }
     else if (btn.action === 'devEvo') { evoPoints++; }
+    else if (btn.action === 'devEvoReset') {
+      if (currentClass) { evoPick[currentClass.id] = []; recomputeEvo(); }
+    }
+    else if (btn.action === 'toggleDev') { devMode = !devMode; }
   }
 
   function updateJoy(j, x, y) {
@@ -2670,21 +3162,17 @@
   function onPointerDown(e) {
     const x = e.clientX, y = e.clientY;
 
-    // 1. 开发者面板 header 拖动（优先，支持鼠标与触摸）
     if (devMode && uiMode === 'playing') {
       const px = DEV_PANEL.x, py = DEV_PANEL.y;
-      if (x >= px && x <= px + DEV_PANEL.w && y >= py && y <= py + DEV_PANEL.headerH + 2) {
+      if (x >= px && x <= px + DEV_PANEL.w && y >= py && y <= py + DEV_PANEL.headerH) {
         DEV_PANEL.dragging = true;
-        DEV_PANEL.dragId = e.pointerId;
         DEV_PANEL.grabDX = x - px;
         DEV_PANEL.grabDY = y - py;
-        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-        if (e.pointerType !== 'mouse') e.preventDefault();
+        e.preventDefault();
         return;
       }
     }
 
-    // 2. UI 按钮
     for (const btn of uiButtons) {
       if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
         if (btn.action === 'skill' && currentClass && currentClass.id === 'sniper') {
@@ -2696,7 +3184,6 @@
       }
     }
 
-    // 3. 移动端横排卡片：拖动 / 点击选择
     if (HORIZONTAL_CARDS && uiMode === 'classSelect') {
       const area = classCardArea();
       if (y >= area.top - 10 && y <= area.bottom + 22) {
@@ -2711,7 +3198,6 @@
       }
     }
 
-    // 4. 游戏内操作
     if (uiMode === 'playing') {
       if (e.pointerType === 'mouse') {
         if (e.button === 0) mouse.down = true;
@@ -2732,15 +3218,13 @@
   }
 
   function onPointerMove(e) {
-    // 开发者面板拖动
-    if (DEV_PANEL.dragging && e.pointerId === DEV_PANEL.dragId) {
+    if (DEV_PANEL.dragging) {
       DEV_PANEL.x = clamp(e.clientX - DEV_PANEL.grabDX, 0, Math.max(0, W - DEV_PANEL.w));
       const maxY = Math.max(0, H - (DEV_PANEL.h || DEV_PANEL.headerH));
       DEV_PANEL.y = clamp(e.clientY - DEV_PANEL.grabDY, 0, maxY);
       return;
     }
 
-    // 横排卡片滑动
     if (classDrag.active && e.pointerId === classDrag.id) {
       const dx = e.clientX - classDrag.startX;
       if (Math.abs(dx) > 8) classDrag.moved = true;
@@ -2758,12 +3242,7 @@
   }
 
   function onPointerUp(e) {
-    if (DEV_PANEL.dragging && e.pointerId === DEV_PANEL.dragId) {
-      DEV_PANEL.dragging = false;
-      DEV_PANEL.dragId = -1;
-      try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
-      return;
-    }
+    if (DEV_PANEL.dragging) { DEV_PANEL.dragging = false; return; }
 
     if (classDrag.active && e.pointerId === classDrag.id) {
       const wasMoved = classDrag.moved;
@@ -2874,7 +3353,6 @@
     joyAim.active = false; joyAim.dx = 0; joyAim.dy = 0;
     sniperAiming = false;
     DEV_PANEL.dragging = false;
-    DEV_PANEL.dragId = -1;
     classDrag.active = false;
     if (uiMode === 'playing') {
       uiMode = 'paused';
